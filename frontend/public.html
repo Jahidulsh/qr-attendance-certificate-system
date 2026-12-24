@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Public Certificate Search | AttendX</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-sky-50 via-white to-violet-100 text-slate-900">
+  <header class="border-b border-sky-100 bg-white/90">
+    <div class="mx-auto flex max-w-3xl items-center justify-between px-5 py-5">
+      <a href="/" class="text-lg font-extrabold text-slate-800">AttendX <span class="text-sky-700">/ Public</span></a>
+      <a href="/" class="text-sm font-semibold text-sky-700 hover:text-sky-600">Back to portal</a>
+    </div>
+  </header>
+  <main class="mx-auto max-w-3xl px-5 py-10">
+    <section class="rounded-2xl border border-sky-100 bg-white p-6 shadow-lg shadow-sky-100/60 sm:p-8">
+      <p class="text-sm font-bold uppercase tracking-widest text-sky-700">Public certificate lookup</p>
+      <h1 class="mt-2 text-3xl font-black">Find a certificate</h1>
+      <p class="mt-2 text-slate-600">Search certificates by student ID or certificate ID.</p>
+      <form id="search-form" class="mt-6 grid gap-3 sm:grid-cols-[auto_1fr_auto]">
+        <label class="sr-only" for="search-type">Search by</label>
+        <select id="search-type" name="search_type" class="rounded-lg border border-slate-300 bg-white px-3 py-3 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100">
+          <option value="student">Student ID</option>
+          <option value="certificate">Certificate ID</option>
+        </select>
+        <label class="sr-only" for="search-value">Search value</label>
+        <input id="search-value" name="search_value" required maxlength="40" autocomplete="off" placeholder="Student ID" class="min-w-0 rounded-lg border border-slate-300 px-3 py-3 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100">
+        <button class="rounded-lg bg-sky-700 px-5 py-3 font-bold text-white hover:bg-sky-600">Search certificates</button>
+      </form>
+      <div id="notice" class="mt-5 hidden rounded-xl border p-4 text-sm" role="status" aria-live="polite"></div>
+      <div id="results" class="mt-5 space-y-3"></div>
+    </section>
+  </main>
+  <script>
+    const form = document.querySelector("#search-form");
+    const searchType = document.querySelector("#search-type");
+    const searchValue = document.querySelector("#search-value");
+    const notice = document.querySelector("#notice");
+    const results = document.querySelector("#results");
+
+    searchType.addEventListener("change", () => {
+      const isCertificateId = searchType.value === "certificate";
+      searchValue.placeholder = isCertificateId ? "Certificate ID" : "Student ID";
+      searchValue.setAttribute("aria-label", searchValue.placeholder);
+    });
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+
+    function showNotice(message, isError = false) {
+      notice.textContent = message;
+      notice.className = `mt-5 rounded-xl border p-4 text-sm ${isError ? "border-rose-300 bg-rose-50 text-rose-800" : "border-sky-200 bg-sky-50 text-sky-900"}`;
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const searchTerm = form.elements.search_value.value.trim();
+      results.replaceChildren();
+      showNotice("Searching certificates...");
+      try {
+        const endpoint = searchType.value === "certificate"
+          ? `/api/public/certificate/${encodeURIComponent(searchTerm)}`
+          : `/api/public/certificates/${encodeURIComponent(searchTerm)}`;
+        const response = await fetch(endpoint);
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Certificate search failed.");
+        const certificates = Array.isArray(body) ? body : [body];
+        if (!certificates.length) {
+          showNotice("No certificates were found for that search.");
+          return;
+        }
+
+        notice.classList.add("hidden");
+        results.innerHTML = certificates.map((certificate) => {
+          const type = certificate.certificate_type === "participant"
+            ? "Participant certificate"
+            : "Quiz achievement certificate";
+          const rank = certificate.rank_position
+            ? `<p class="mt-1 text-sm text-slate-600">Quiz rank: #${escapeHtml(certificate.rank_position)}</p>`
+            : "";
+          return `
+            <article class="rounded-xl border border-slate-200 bg-white p-4">
+              <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                <div class="min-w-0">
+                  <h2 class="font-bold text-slate-900">${escapeHtml(certificate.event_title)}</h2>
+                  <p class="mt-1 text-sm text-slate-600">${escapeHtml(type)} · ${escapeHtml(certificate.event_date)}</p>
+                  <p class="mt-1 text-sm text-slate-600">Issued to ${escapeHtml(certificate.full_name)}</p>
+                  ${rank}
+                  <p class="mt-2 text-xs text-slate-500">Certificate ID: ${escapeHtml(certificate.certificate_id)}</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-4">
+                  ${certificate.is_available
+                    ? `<a href="/api/public/certificates/${encodeURIComponent(certificate.certificate_id)}/download" class="inline-flex shrink-0 justify-center rounded-lg bg-sky-700 px-4 py-2 font-bold text-white hover:bg-sky-600">Download PDF</a>`
+                    : '<span class="text-sm font-semibold text-slate-500">Available after event ends</span>'}
+                  <div class="rounded-lg border border-slate-200 bg-white p-2 text-center">
+                    <div class="certificate-qr" data-certificate-id="${escapeHtml(certificate.certificate_id)}"></div>
+                    <p class="mt-1 text-xs text-slate-500">Scan to view</p>
+                  </div>
+                </div>
+              </div>
+            </article>`;
+        }).join("");
+        if (typeof QRCode === "undefined") {
+          throw new Error("Certificate QR codes could not be generated.");
+        }
+        results.querySelectorAll(".certificate-qr").forEach((container) => {
+          const publicUrl = new URL("/public.html", window.location.origin);
+          publicUrl.searchParams.set("certificate_id", container.dataset.certificateId);
+          new QRCode(container, {
+            text: publicUrl.href,
+            width: 128,
+            height: 128,
+            correctLevel: QRCode.CorrectLevel.H
+          });
+        });
+      } catch (error) {
+        showNotice(error.message, true);
+      }
+    });
+
+    const sharedCertificateId = new URLSearchParams(window.location.search).get("certificate_id");
+    if (sharedCertificateId) {
+      searchType.value = "certificate";
+      searchValue.value = sharedCertificateId;
+      searchType.dispatchEvent(new Event("change"));
+      form.requestSubmit();
+    }
+  </script>
+</body>
+</html>

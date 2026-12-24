@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Question Results | Teacher</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-900">
+  <header class="bg-slate-950 text-white">
+    <div class="mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
+      <a id="portal-link" href="/teacher.html" class="text-lg font-extrabold">Event Portal <span class="text-indigo-300">/ Question results</span></a>
+      <nav class="flex items-center gap-5 text-sm text-slate-300">
+        <div class="relative">
+          <button id="teacher-menu-toggle" type="button" class="inline-flex items-center gap-1 hover:text-white" aria-expanded="false" aria-controls="teacher-menu">
+            Teacher tools <span aria-hidden="true">▾</span>
+          </button>
+          <div id="teacher-menu" class="absolute right-0 z-20 mt-2 hidden min-w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-slate-800 shadow-lg">
+            <a href="/teacher.html" class="block px-4 py-2.5 hover:bg-slate-100">Main page</a>
+            <a href="/teacher.html?view=certificates" class="block px-4 py-2.5 hover:bg-slate-100">Search certificates</a>
+            <a href="/teacher.html?view=attendance" class="block px-4 py-2.5 hover:bg-slate-100">View attendance</a>
+            <a href="/teacher.html?view=quiz-rankings" class="block px-4 py-2.5 hover:bg-slate-100">Quiz rankings</a>
+            <a href="/teacher.html?view=online-links" class="block px-4 py-2.5 hover:bg-slate-100">Online meeting links</a>
+            <a href="/teacher-quiz.html" class="block px-4 py-2.5 hover:bg-slate-100">Quiz setup</a>
+          </div>
+        </div>
+        <button id="logout" type="button" class="hover:text-white">Sign out</button>
+      </nav>
+    </div>
+  </header>
+  <main class="mx-auto max-w-6xl space-y-6 px-5 py-8">
+    <section>
+      <p class="text-sm font-semibold uppercase tracking-widest text-indigo-700">Quiz results</p>
+      <h1 class="mt-1 text-3xl font-black">Question-by-question answers</h1>
+      <p class="mt-2 text-slate-600">Review each submitted answer and see whether it was correct for the selected event.</p>
+    </section>
+    <div id="notice" class="hidden rounded-xl border p-4 text-sm" role="status"></div>
+    <section class="rounded-2xl bg-white p-6 shadow-sm">
+      <label class="block max-w-xl text-sm font-semibold">Selected quiz event
+        <select id="quiz-event" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal"></select>
+      </label>
+      <div class="mt-5 grid gap-4 md:grid-cols-2">
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <label for="question-filter" class="block text-sm font-semibold">Filter by question</label>
+          <select id="question-filter" disabled class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal disabled:bg-slate-100"></select>
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <label for="student-filter" class="block text-sm font-semibold">Filter by student ID</label>
+          <select id="student-filter" disabled class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal disabled:bg-slate-100"></select>
+        </div>
+      </div>
+      <div id="results" class="mt-6 space-y-6"></div>
+    </section>
+  </main>
+  <script>
+    const $ = (selector) => document.querySelector(selector);
+    const eventSelect = $("#quiz-event");
+    const questionFilter = $("#question-filter");
+    const studentFilter = $("#student-filter");
+    const notice = $("#notice");
+    let quizEvents = [];
+    let questionResults = [];
+    let quizResults = [];
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+
+    function showNotice(message, isError = false) {
+      notice.textContent = message;
+      notice.className = `rounded-xl border p-4 text-sm ${isError ? "border-rose-300 bg-rose-50 text-rose-800" : "border-emerald-300 bg-emerald-50 text-emerald-800"}`;
+    }
+
+    async function api(url) {
+      const response = await fetch(url);
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Request failed.");
+      return body;
+    }
+
+    function populateFilters(quizResults) {
+      questionFilter.innerHTML = '<option value="">All questions</option>' +
+        questionResults.map((question, index) =>
+          `<option value="${question.question_id}">Question ${index + 1}: ${escapeHtml(question.question_text)}</option>`
+        ).join("");
+
+      const studentIds = [...new Set(quizResults.map((student) => student.student_id))]
+        .sort((left, right) => left.localeCompare(right));
+      studentFilter.innerHTML = '<option value="">All students</option>' +
+        studentIds.map((studentId) =>
+          `<option value="${escapeHtml(studentId)}">${escapeHtml(studentId)}</option>`
+        ).join("");
+
+      const hasQuestions = questionResults.length > 0;
+      questionFilter.disabled = !hasQuestions;
+      studentFilter.disabled = studentIds.length === 0;
+    }
+
+    function renderResults() {
+      const selectedQuestionId = questionFilter.value;
+      const selectedStudentId = studentFilter.value;
+      const questions = questionResults
+        .map((question, index) => ({ ...question, displayNumber: index + 1 }))
+        .filter((question) => !selectedQuestionId ||
+          String(question.question_id) === selectedQuestionId);
+
+      $("#results").innerHTML = questions.map((question) => {
+        const answers = question.answers.filter((answer) =>
+          !selectedStudentId || answer.student_id === selectedStudentId
+        );
+        return `
+          <section class="overflow-hidden rounded-xl border border-slate-200">
+            <div class="border-b border-slate-200 bg-slate-50 p-4">
+              <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Question ${question.displayNumber}</p>
+              <h2 class="mt-1 font-bold">${escapeHtml(question.question_text)}</h2>
+              <p class="mt-2 text-sm text-emerald-800">Correct answer: ${question.correct_option}</p>
+            </div>
+            <div class="overflow-x-auto">
+              ${answers.length ? `<table class="w-full min-w-[640px] text-left text-sm">
+                <thead><tr class="border-b text-xs uppercase text-slate-500"><th class="px-4 py-3">Student</th><th class="px-4 py-3">Student ID</th><th class="px-4 py-3">Selected answer</th><th class="px-4 py-3">Result</th></tr></thead>
+                <tbody>${answers.map((answer) => `
+                  <tr class="border-b last:border-0">
+                    <td class="px-4 py-3">${escapeHtml(answer.full_name)}</td>
+                    <td class="px-4 py-3">${escapeHtml(answer.student_id)}</td>
+                    <td class="px-4 py-3">${answer.selected_option}</td>
+                    <td class="px-4 py-3 font-semibold ${answer.is_correct ? "text-emerald-700" : "text-rose-700"}">${answer.is_correct ? "Correct" : "Incorrect"}</td>
+                  </tr>`).join("")}</tbody>
+              </table>` : '<p class="p-4 text-sm text-slate-500">This student has no answer recorded for this question.</p>'}
+            </div>
+          </section>`;
+      }).join("");
+
+      if (!questions.length) {
+        $("#results").innerHTML = '<p class="text-sm text-slate-500">No questions are available for this event.</p>';
+      } else if (!quizResults.length) {
+        $("#results").innerHTML = '<p class="text-sm text-slate-500">No quiz submissions yet for this event.</p>';
+      }
+    }
+
+    $("#teacher-menu-toggle").addEventListener("click", () => {
+      const menu = $("#teacher-menu");
+      const isExpanded = $("#teacher-menu-toggle").getAttribute("aria-expanded") === "true";
+      $("#teacher-menu-toggle").setAttribute("aria-expanded", String(!isExpanded));
+      menu.classList.toggle("hidden", isExpanded);
+    });
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest("#teacher-menu-toggle, #teacher-menu")) {
+        $("#teacher-menu").classList.add("hidden");
+        $("#teacher-menu-toggle").setAttribute("aria-expanded", "false");
+      }
+    });
+
+    async function loadResults() {
+      const eventId = eventSelect.value;
+      const event = quizEvents.find((item) => item.event_id === eventId);
+      if (!event) {
+        questionResults = [];
+        quizResults = [];
+        populateFilters([]);
+        $("#results").innerHTML = '<p class="text-sm text-slate-500">Create a quiz event in the teacher portal first.</p>';
+        return;
+      }
+
+      const url = new URL(window.location.href);
+      url.searchParams.set("event", eventId);
+      window.history.replaceState(null, "", url);
+      $("#portal-link").href = `/teacher.html?event=${encodeURIComponent(eventId)}`;
+
+      const result = await api(`/api/events/${encodeURIComponent(eventId)}/results`);
+      questionResults = result.question_results;
+      quizResults = result.quiz_results;
+      populateFilters(quizResults);
+      renderResults();
+    }
+
+    async function loadEvents() {
+      const events = await api("/api/events");
+      quizEvents = events.filter((event) => event.event_type === "quiz");
+      eventSelect.innerHTML = quizEvents.length
+        ? quizEvents.map((event) => `<option value="${event.event_id}">${escapeHtml(event.title)} · ${escapeHtml(event.event_date)} · Ends ${escapeHtml(event.end_time || "at end of day")}</option>`).join("")
+        : '<option value="">No quiz events created</option>';
+      const requestedEvent = new URLSearchParams(window.location.search).get("event");
+      if (requestedEvent && quizEvents.some((event) => event.event_id === requestedEvent)) {
+        eventSelect.value = requestedEvent;
+      }
+      await loadResults();
+    }
+
+    eventSelect.addEventListener("change", () => {
+      loadResults().catch((error) => showNotice(error.message, true));
+    });
+    questionFilter.addEventListener("change", renderResults);
+    studentFilter.addEventListener("change", renderResults);
+    $("#logout").addEventListener("click", async () => {
+      try {
+        const response = await fetch("/api/auth/logout", { method: "POST" });
+        if (!response.ok) throw new Error("Could not sign out.");
+        window.location.assign("/");
+      } catch (error) {
+        showNotice(error.message, true);
+      }
+    });
+    loadEvents().catch((error) => showNotice(error.message, true));
+  </script>
+</body>
+</html>

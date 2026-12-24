@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Student Portal | Event Attendance</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-900">
+  <header class="bg-slate-950 text-white">
+    <div class="mx-auto flex max-w-5xl items-center justify-between px-5 py-5">
+      <a href="/" class="text-lg font-extrabold">Event Portal <span class="text-emerald-300">/ Student</span></a>
+      <nav class="flex items-center gap-5 text-sm text-slate-300">
+        <div class="relative">
+          <button id="student-menu-toggle" type="button" class="inline-flex items-center gap-1 hover:text-white" aria-expanded="false" aria-controls="student-menu">
+            Student tools <span aria-hidden="true">▾</span>
+          </button>
+          <div id="student-menu" class="absolute right-0 z-20 mt-2 hidden min-w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-slate-800 shadow-lg">
+            <a href="/student.html" class="block px-4 py-2.5 hover:bg-slate-100">All events</a>
+            <a href="/student.html?view=certificates" class="block px-4 py-2.5 hover:bg-slate-100">Show certificates</a>
+          </div>
+        </div>
+        <button id="logout" type="button" class="hover:text-white">Sign out</button>
+      </nav>
+    </div>
+  </header>
+  <main class="mx-auto max-w-5xl space-y-6 px-5 py-8">
+    <section>
+      <p class="text-sm font-semibold uppercase tracking-widest text-emerald-700">Student portal</p>
+      <h1 id="event-title" class="mt-1 text-3xl font-black">Browse events</h1>
+      <p id="event-description" class="mt-2 text-slate-600">Choose an event below, or scan the QR code shared by your teacher to open it directly.</p>
+    </section>
+    <div id="notice" class="hidden rounded-xl border p-4 text-sm" role="status"></div>
+
+    <section id="event-browser" class="rounded-2xl bg-white p-6 shadow-sm">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 class="text-xl font-bold">Events</h2>
+          <p class="mt-1 text-sm text-slate-600">Events close automatically at their scheduled end time.</p>
+        </div>
+        <label class="text-sm font-semibold">Filter by status
+          <select id="event-status-filter" class="mt-1 block min-w-48 rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal">
+            <option value="all">All events</option>
+            <option value="available">Available</option>
+            <option value="expired">Expired</option>
+          </select>
+        </label>
+      </div>
+      <div id="event-list" class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"></div>
+    </section>
+
+    <section id="online-meeting-panel" class="hidden rounded-2xl border border-indigo-200 bg-white p-6 shadow-sm">
+      <h2 class="text-xl font-bold">Enter the online event</h2>
+      <p id="online-meeting-status" class="mt-2 text-sm text-slate-600" role="status" aria-live="polite"></p>
+      <div class="mt-4 flex flex-wrap gap-3">
+        <a id="online-meeting-enter" class="hidden rounded-lg bg-indigo-700 px-5 py-3 font-bold text-white hover:bg-indigo-600" target="_blank" rel="noopener noreferrer">Enter online event</a>
+        <button id="refresh-online-meeting" type="button" class="rounded-lg border border-slate-300 px-5 py-3 font-bold hover:bg-slate-50">Refresh link status</button>
+      </div>
+    </section>
+
+    <section id="checkin-panel" class="hidden rounded-2xl bg-white p-6 shadow-sm">
+      <h2 class="text-xl font-bold">Your information</h2>
+      <p class="mt-1 text-sm text-slate-600">Enter your name and student ID. Your attendance will be saved for this event.</p>
+      <form id="checkin-form" class="mt-5 grid gap-4 sm:grid-cols-2">
+        <label class="text-sm font-semibold">Full name
+          <input name="full_name" maxlength="120" required autocomplete="name" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal">
+        </label>
+        <label class="text-sm font-semibold">Student ID
+          <input name="student_id" maxlength="40" required autocomplete="off" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal">
+        </label>
+        <button class="rounded-lg bg-emerald-700 px-5 py-3 font-bold text-white hover:bg-emerald-600 sm:col-span-2">Check in</button>
+      </form>
+    </section>
+
+    <section id="onsite-qr-required" class="hidden rounded-2xl border border-sky-200 bg-sky-50 p-6">
+      <h2 class="text-xl font-bold text-sky-950">On-site check-in requires the event QR</h2>
+      <p class="mt-2 text-sm text-sky-900">This event is visible in the student portal, but you must scan the QR code displayed by your teacher at the event to check in.</p>
+    </section>
+
+    <section id="expired-panel" class="hidden rounded-2xl border border-amber-200 bg-white p-6 shadow-sm">
+      <h2 class="text-xl font-bold">This event has expired</h2>
+      <p id="expired-message" class="mt-2 text-sm text-slate-600"></p>
+      <form id="progress-lookup-form" class="mt-5 flex flex-wrap items-end gap-3">
+      <label class="min-w-60 flex-1 text-sm font-semibold">Search attendee by student ID
+          <input name="student_id" maxlength="40" required autocomplete="off" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal">
+        </label>
+      <button class="rounded-lg bg-indigo-700 px-5 py-2.5 font-bold text-white hover:bg-indigo-600">Search progress</button>
+      </form>
+      <div id="progress-result" class="mt-5"></div>
+    </section>
+
+    <section id="quiz-panel" class="hidden rounded-2xl bg-white p-6 shadow-sm">
+      <div>
+        <p class="text-sm font-semibold uppercase tracking-widest text-indigo-700">Event quiz</p>
+        <h2 class="mt-1 text-xl font-bold">Answer the questions</h2>
+        <p class="mt-1 text-sm text-slate-600">Your score and rank are calculated when you submit. You can submit once.</p>
+      </div>
+      <form id="quiz-form" class="mt-5 space-y-5"></form>
+      <div id="quiz-result" class="mt-5"></div>
+    </section>
+
+    <section id="certificate-panel" class="hidden rounded-2xl border border-emerald-200 bg-emerald-50 p-6">
+      <p class="text-sm font-bold uppercase tracking-widest text-emerald-800">Certificate record</p>
+      <h2 id="certificate-heading" class="mt-1 text-xl font-extrabold"></h2>
+      <div id="certificate-details" class="mt-3 space-y-1 text-sm text-emerald-950"></div>
+      <p class="mt-4 text-xs text-emerald-800">Certificates can be downloaded after the event ends.</p>
+    </section>
+
+    <section id="all-certificates-panel" class="hidden rounded-2xl bg-white p-6 shadow-sm">
+      <h2 class="text-xl font-bold">Search certificates</h2>
+      <p class="mt-1 text-sm text-slate-600">Search certificates across all events by any student's ID or by certificate ID.</p>
+      <form id="all-certificates-form" class="mt-4 grid gap-3 sm:grid-cols-[auto_1fr_auto]">
+        <label class="sr-only" for="certificate-search-type">Search using</label>
+        <select id="certificate-search-type" name="search_type" class="rounded-lg border border-slate-300 bg-white px-3 py-3 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100">
+          <option value="student">Student ID</option>
+          <option value="certificate">Certificate ID</option>
+        </select>
+        <label class="sr-only" for="certificate-search-value">Search value</label>
+        <input id="certificate-search-value" name="search_value" required maxlength="40" autocomplete="off" placeholder="Student ID" class="min-w-0 rounded-lg border border-slate-300 px-3 py-3 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100">
+        <button class="rounded-lg bg-emerald-700 px-5 py-3 font-bold text-white hover:bg-emerald-600">Show certificates</button>
+      </form>
+      <div id="all-certificates-result" class="mt-4 space-y-3" role="status" aria-live="polite"></div>
+    </section>
+  </main>
+  <script>
+    const $ = (selector) => document.querySelector(selector);
+    const searchParams = new URLSearchParams(location.search);
+    const eventId = searchParams.get("event");
+    const checkinToken = searchParams.get("checkin_token");
+    const view = searchParams.get("view");
+    const checkinForm = $("#checkin-form");
+    let currentEvent;
+    let studentAccount;
+    let events = [];
+    let studentId = "";
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+
+    function showNotice(message, isError = false) {
+      const notice = $("#notice");
+      notice.textContent = message;
+      notice.className = `rounded-xl border p-4 text-sm ${isError ? "border-rose-300 bg-rose-50 text-rose-800" : "border-emerald-300 bg-emerald-50 text-emerald-800"}`;
+    }
+
+    async function api(url, options = {}) {
+      const response = await fetch(url, {
+        ...options,
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) }
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Request failed.");
+      return body;
+    }
+
+    function eventStatus(event) {
+      return event.is_expired ? "expired" : "available";
+    }
+
+    function formatEventDate(value) {
+      const date = new Date(`${value}T00:00:00`);
+      return Number.isNaN(date.getTime())
+        ? value
+        : date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+    }
+
+    function eventEndTime(event) {
+      return event.end_time ? `Ends at ${event.end_time}` : "Ends at end of day";
+    }
+
+    function renderEvents() {
+      const filter = $("#event-status-filter").value;
+      const filteredEvents = events.filter((event) =>
+        filter === "all" || eventStatus(event) === filter
+      );
+      if (!filteredEvents.length) {
+        $("#event-list").innerHTML = events.length
+          ? '<p class="text-sm text-slate-500 sm:col-span-2 lg:col-span-3">No events match this status filter.</p>'
+          : '<p class="text-sm text-slate-500 sm:col-span-2 lg:col-span-3">There are no events yet. Scan a QR code shared by your teacher to open an event.</p>';
+        return;
+      }
+
+      $("#event-list").innerHTML = filteredEvents.map((event) => {
+        const status = eventStatus(event);
+        const statusStyle = status === "available"
+          ? "bg-emerald-100 text-emerald-800"
+          : "bg-slate-200 text-slate-700";
+        const eventType = event.event_type === "quiz"
+          ? "Quiz event"
+          : event.event_type === "onsite_attendance"
+            ? "On-site attendance · QR required"
+            : "Online attendance";
+        return `
+          <article class="flex flex-col rounded-xl border border-slate-200 p-4">
+            <div class="flex items-start justify-between gap-3">
+              <h3 class="font-bold">${escapeHtml(event.title)}</h3>
+              <span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyle}">${status === "available" ? "Available" : "Expired"}</span>
+            </div>
+            <p class="mt-2 text-sm text-slate-600">${escapeHtml(formatEventDate(event.event_date))} · ${escapeHtml(eventEndTime(event))} · ${eventType}</p>
+            ${event.description ? `<p class="mt-3 text-sm text-slate-600">${escapeHtml(event.description)}</p>` : ""}
+            ${event.event_type === "onsite_attendance" ? '<p class="mt-3 text-sm font-semibold text-sky-800">Scan the QR code displayed by your teacher at the event to check in.</p>' : ""}
+            ${event.event_type === "online_attendance" ? '<p class="mt-3 text-sm text-slate-600">Check in and enter the teacher\'s published meeting link to receive a participant certificate.</p>' : ""}
+            <a href="/student.html?event=${encodeURIComponent(event.event_id)}" class="mt-4 inline-block w-fit rounded-lg ${status === "available" ? "bg-emerald-700 hover:bg-emerald-600" : "bg-indigo-700 hover:bg-indigo-600"} px-4 py-2 font-bold text-white">${status === "available" ? "Open event" : "View my progress"}</a>
+          </article>`;
+      }).join("");
+    }
+
+    async function loadEvents() {
+      events = await api("/api/events");
+      renderEvents();
+    }
+
+    function renderCertificateSearchResults(certificates, target) {
+      if (!certificates.length) {
+        target.innerHTML = '<p class="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">No certificates were found.</p>';
+        return;
+      }
+      target.innerHTML = certificates.map((certificate) => `
+        <article class="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+          <p class="font-bold">${escapeHtml(certificate.event_title)}</p>
+          <p class="mt-1">${escapeHtml(certificate.certificate_type === "participant" ? "Participant certificate" : "Quiz achievement certificate")} · ${escapeHtml(certificate.event_date)}</p>
+          <p class="mt-1">Issued to ${escapeHtml(certificate.full_name)}</p>
+          ${certificate.rank_position ? `<p class="mt-1">Quiz rank: #${escapeHtml(certificate.rank_position)}</p>` : ""}
+          <p class="mt-2 text-xs">Certificate ID: ${escapeHtml(certificate.certificate_id)}</p>
+          ${certificate.is_available
+            ? `<a href="/api/public/certificates/${encodeURIComponent(certificate.certificate_id)}/download" class="mt-3 inline-block rounded-lg bg-emerald-700 px-4 py-2 font-bold text-white hover:bg-emerald-600">Download PDF</a>`
+            : '<p class="mt-3 text-xs">The certificate will be available after the event ends.</p>'}
+        </article>`).join("");
+    }
+
+    function renderCertificate(certificate) {
+      if (!certificate) return;
+      $("#certificate-heading").textContent =
+        certificate.certificate_type === "participant" ? "Participant Certificate" : "Quiz Rank Certificate";
+      const detail = [
+        `Certificate record: ${certificate.certificate_id}`,
+        certificate.certificate_type === "quiz_rank"
+          ? `Rank: #${certificate.rank_position} · Correct answers: ${certificate.correct_answers} / ${certificate.total_questions}`
+          : "Recognition: Event participant"
+      ];
+      $("#certificate-details").innerHTML = detail.map((line) => `<p>${escapeHtml(line)}</p>`).join("");
+      $("#certificate-panel").classList.remove("hidden");
+    }
+
+    async function lookupProgress(value) {
+      studentId = String(value || "").trim().toUpperCase();
+      if (!studentId) return;
+      $("#progress-result").innerHTML = '<p class="text-sm text-slate-500">Looking up attendee progress...</p>';
+      const state = await api(
+        `/api/events/${encodeURIComponent(eventId)}/participants/${encodeURIComponent(studentId)}`
+      );
+      if (!state.checked_in) {
+        $("#progress-result").innerHTML = '<p class="rounded-lg bg-rose-50 p-4 text-sm text-rose-800">No attendance record was found for this student ID. Expired events are closed for check-in.</p>';
+        return;
+      }
+
+      const details = [
+        `Student: ${state.full_name} (${studentId})`,
+        "Attendance confirmed.",
+        state.checked_in_at ? `Checked in: ${state.checked_in_at}` : ""
+      ].filter(Boolean);
+      if (state.submission) {
+        details.push(`Quiz score: ${state.submission.score} / ${state.submission.total_questions}`);
+        if (state.certificate && state.certificate.certificate_type === "quiz_rank") {
+          details.push(`Current rank: #${state.certificate.rank_position}`);
+        }
+      } else if (currentEvent.event_type === "quiz") {
+        details.push("No quiz submission was recorded before the event expired.");
+      } else {
+        details.push("Your participant attendance was recorded.");
+      }
+      if (state.certificate) {
+        details.push(`Certificate record: ${state.certificate.certificate_id}`);
+      }
+      $("#progress-result").innerHTML = `
+        <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+          ${details.map((detail) => `<p>${escapeHtml(detail)}</p>`).join("")}
+        </div>`;
+      if (state.certificate) {
+        const downloadLink = document.createElement("a");
+        downloadLink.id = "download-certificate";
+        downloadLink.href = `/api/events/${encodeURIComponent(eventId)}/participants/${encodeURIComponent(studentId)}/certificate`;
+        downloadLink.className = "mt-4 inline-block rounded-lg bg-emerald-700 px-4 py-2 font-bold text-white hover:bg-emerald-600";
+        downloadLink.textContent = `Download certificate for ${state.full_name} (PDF)`;
+        $("#progress-result > div").append(downloadLink);
+      }
+    }
+
+    async function showQuiz() {
+      if (!currentEvent || currentEvent.event_type !== "quiz") return;
+      $("#quiz-panel").classList.remove("hidden");
+      if (!currentEvent.questions_published) {
+        $("#quiz-form").innerHTML = '<p class="rounded-lg bg-amber-50 p-4 text-sm text-amber-900">You are checked in. Quiz questions are not available yet; refresh this page after the teacher makes them available.</p>';
+        return;
+      }
+      const questions = await api(`/api/events/${encodeURIComponent(eventId)}/questions`);
+      if (!questions.length) {
+        $("#quiz-form").innerHTML = '<p class="rounded-lg bg-amber-50 p-4 text-sm text-amber-900">You are checked in. The teacher has not added the quiz questions yet; refresh this page later.</p>';
+        return;
+      }
+      $("#quiz-form").innerHTML = questions.map((question) => `
+        <fieldset class="rounded-xl border border-slate-200 p-4">
+          <legend class="px-1 font-bold">${question.position}. ${escapeHtml(question.question_text)}</legend>
+          <div class="mt-2 grid gap-2 sm:grid-cols-2">
+            ${Object.entries(question.options).map(([choice, text]) => `
+              <label class="flex cursor-pointer gap-2 rounded-lg border border-slate-200 p-3 text-sm hover:bg-slate-50">
+                <input type="radio" name="${question.question_id}" value="${choice}" required>
+                <span><strong>${choice}.</strong> ${escapeHtml(text)}</span>
+              </label>`).join("")}
+          </div>
+        </fieldset>`).join("") + '<button class="w-full rounded-lg bg-indigo-700 px-5 py-3 font-bold text-white hover:bg-indigo-600">Submit quiz</button>';
+    }
+
+    async function refreshParticipant() {
+      const state = await api(`/api/events/${encodeURIComponent(eventId)}/participants/${encodeURIComponent(studentId)}`);
+      if (!state.checked_in) return;
+      $("#checkin-panel").classList.add("hidden");
+      showNotice(`Attendance confirmed for ${currentEvent.title}.`);
+      if (currentEvent.event_type === "online_attendance") {
+        $("#online-meeting-panel").classList.remove("hidden");
+        const enterLink = $("#online-meeting-enter");
+        if (currentEvent.meeting_link_published) {
+          enterLink.href = `/api/events/${encodeURIComponent(eventId)}/meeting-link/enter`;
+          enterLink.classList.remove("hidden");
+          $("#online-meeting-status").textContent = state.meeting_link_opened
+            ? "You have entered the online event. Your participant certificate record is ready."
+            : "Enter the published meeting link. A participant certificate record is issued when you open it.";
+        } else {
+          enterLink.classList.add("hidden");
+          $("#online-meeting-status").textContent = "The teacher has not made the meeting link available yet. Refresh this page after it is published.";
+        }
+        if (state.certificate) {
+          renderCertificate(state.certificate);
+        } else {
+          $("#certificate-panel").classList.add("hidden");
+        }
+        return;
+      }
+      renderCertificate(state.certificate);
+      if (state.submission) {
+        $("#quiz-panel").classList.remove("hidden");
+        $("#quiz-form").innerHTML = '<p class="rounded-lg bg-slate-50 p-4 text-sm">Quiz already submitted.</p>';
+        $("#quiz-result").innerHTML = `<p class="rounded-lg bg-indigo-50 p-4 font-semibold text-indigo-900">Correct answers: ${state.submission.score} / ${state.submission.total_questions}</p>`;
+      } else {
+        await showQuiz();
+      }
+    }
+
+    async function start() {
+      studentAccount = await api("/api/auth/me");
+      studentId = studentAccount.user_id;
+      if (view === "certificates") {
+        $("#event-browser").classList.add("hidden");
+        $("#event-title").textContent = "Search certificates";
+        $("#event-description").textContent = "Find certificates issued to students across all events.";
+        $("#all-certificates-panel").classList.remove("hidden");
+        $("#certificate-search-value").value = studentId;
+        return;
+      }
+      if (!eventId) {
+        await loadEvents();
+        return;
+      }
+      $("#event-browser").classList.add("hidden");
+      currentEvent = await api(`/api/events/${encodeURIComponent(eventId)}`);
+      $("#event-title").textContent = currentEvent.title;
+      if (currentEvent.is_expired) {
+        $("#event-description").textContent = `This event ended at ${currentEvent.end_time || "the end of the day"} on ${formatEventDate(currentEvent.event_date)}. Check-in and quiz submissions are closed.`;
+        $("#expired-panel").classList.remove("hidden");
+        $("#expired-message").textContent = "Your progress is shown automatically. Search another attendee by student ID to view their saved attendance, quiz score, rank, and certificate.";
+        $("#progress-lookup-form").elements.student_id.value = studentId;
+        await lookupProgress(studentId);
+        return;
+      }
+      if (currentEvent.event_type === "onsite_attendance" && !checkinToken) {
+        $("#event-description").textContent = currentEvent.description || "This is an on-site attendance event.";
+        $("#onsite-qr-required").classList.remove("hidden");
+        return;
+      }
+      $("#event-description").textContent = currentEvent.description || (currentEvent.event_type === "quiz"
+        ? "Check in and complete the quiz to receive your rank certificate record."
+        : currentEvent.event_type === "onsite_attendance"
+          ? "Your teacher's on-site QR code is verified when you check in."
+          : "Check in, then enter the teacher's published meeting link to receive a participant certificate record.");
+      $("#event-description").textContent += ` Scheduled end: ${currentEvent.end_time || "end of day"}.`;
+      $("#checkin-panel").classList.remove("hidden");
+      checkinForm.elements.full_name.value = studentAccount.full_name;
+      checkinForm.elements.full_name.readOnly = true;
+      checkinForm.elements.student_id.value = studentAccount.user_id;
+      checkinForm.elements.student_id.readOnly = true;
+      await refreshParticipant();
+    }
+
+    checkinForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const values = Object.fromEntries(new FormData(checkinForm));
+      if (checkinToken) values.checkin_token = checkinToken;
+      try {
+        const result = await api(`/api/events/${encodeURIComponent(eventId)}/attendance`, {
+          method: "POST",
+          body: JSON.stringify(values)
+        });
+        studentId = result.student_id;
+        await refreshParticipant();
+      } catch (error) {
+        showNotice(error.message, true);
+      }
+    });
+
+    $("#refresh-online-meeting").addEventListener("click", async () => {
+      try {
+        currentEvent = await api(`/api/events/${encodeURIComponent(eventId)}`);
+        await refreshParticipant();
+      } catch (error) {
+        showNotice(error.message, true);
+      }
+    });
+
+    $("#progress-lookup-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await lookupProgress(event.currentTarget.elements.student_id.value);
+      } catch (error) {
+        showNotice(error.message, true);
+      }
+    });
+
+    $("#all-certificates-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const searchTerm = form.elements.search_value.value.trim();
+      const endpoint = form.elements.search_type.value === "certificate"
+        ? `/api/public/certificate/${encodeURIComponent(searchTerm)}`
+        : `/api/public/certificates/${encodeURIComponent(searchTerm)}`;
+      const result = $("#all-certificates-result");
+      result.textContent = "Searching certificates...";
+      try {
+        const response = await api(endpoint);
+        renderCertificateSearchResults(
+          Array.isArray(response) ? response : [response],
+          result
+        );
+      } catch (error) {
+        result.innerHTML = `<p class="rounded-lg border border-rose-300 bg-rose-50 p-4 text-sm text-rose-800">${escapeHtml(error.message)}</p>`;
+      }
+    });
+
+    $("#certificate-search-type").addEventListener("change", (event) => {
+      $("#certificate-search-value").placeholder =
+        event.currentTarget.value === "certificate" ? "Certificate ID" : "Student ID";
+    });
+
+    $("#student-menu-toggle").addEventListener("click", () => {
+      const menu = $("#student-menu");
+      const isExpanded = $("#student-menu-toggle").getAttribute("aria-expanded") === "true";
+      $("#student-menu-toggle").setAttribute("aria-expanded", String(!isExpanded));
+      menu.classList.toggle("hidden", isExpanded);
+    });
+
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest("#student-menu-toggle, #student-menu")) {
+        $("#student-menu").classList.add("hidden");
+        $("#student-menu-toggle").setAttribute("aria-expanded", "false");
+      }
+    });
+
+    $("#quiz-form").addEventListener("submit", async (event) => {
+      if (!event.target.matches("form")) return;
+      event.preventDefault();
+      const answers = Object.fromEntries(new FormData(event.target));
+      try {
+        const result = await api(`/api/events/${encodeURIComponent(eventId)}/quiz/submit`, {
+          method: "POST",
+          body: JSON.stringify({ student_id: studentId, answers })
+        });
+        $("#quiz-form").innerHTML = '<p class="rounded-lg bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">Your answers have been saved.</p>';
+        $("#quiz-result").innerHTML = `<p class="rounded-lg bg-indigo-50 p-4 font-semibold text-indigo-900">Correct answers: ${result.correct_answers} / ${result.total_questions} · Rank: #${result.rank}</p>`;
+        renderCertificate(result.certificate);
+        showNotice("Quiz submitted successfully.");
+      } catch (error) {
+        showNotice(error.message, true);
+      }
+    });
+
+    $("#event-status-filter").addEventListener("change", renderEvents);
+    $("#logout").addEventListener("click", async () => {
+      try {
+        await api("/api/auth/logout", { method: "POST" });
+        window.location.assign("/");
+      } catch (error) {
+        showNotice(error.message, true);
+      }
+    });
+    start().catch((error) => showNotice(error.message, true));
+  </script>
+</body>
+</html>

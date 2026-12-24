@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quiz Question Portal | Teacher</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-900">
+  <header class="bg-slate-950 text-white">
+    <div class="mx-auto flex max-w-4xl items-center justify-between px-5 py-5">
+      <a href="/teacher.html" class="text-lg font-extrabold">Event Portal <span class="text-indigo-300">/ Quiz setup</span></a>
+      <nav class="flex items-center gap-5 text-sm text-slate-300">
+        <div class="relative">
+          <button id="teacher-menu-toggle" type="button" class="inline-flex items-center gap-1 hover:text-white" aria-expanded="false" aria-controls="teacher-menu">
+            Teacher tools <span aria-hidden="true">▾</span>
+          </button>
+          <div id="teacher-menu" class="absolute right-0 z-20 mt-2 hidden min-w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-slate-800 shadow-lg">
+            <a href="/teacher.html" class="block px-4 py-2.5 hover:bg-slate-100">Main page</a>
+            <a href="/teacher.html?view=certificates" class="block px-4 py-2.5 hover:bg-slate-100">Search certificates</a>
+            <a href="/teacher.html?view=attendance" class="block px-4 py-2.5 hover:bg-slate-100">View attendance</a>
+            <a href="/teacher.html?view=quiz-rankings" class="block px-4 py-2.5 hover:bg-slate-100">Quiz rankings</a>
+            <a href="/teacher.html?view=online-links" class="block px-4 py-2.5 hover:bg-slate-100">Online meeting links</a>
+            <a href="/teacher-quiz.html" class="block px-4 py-2.5 hover:bg-slate-100">Quiz setup</a>
+          </div>
+        </div>
+        <button id="logout" type="button" class="hover:text-white">Sign out</button>
+      </nav>
+    </div>
+  </header>
+  <main class="mx-auto max-w-4xl space-y-6 px-5 py-8">
+    <section>
+      <p class="text-sm font-semibold uppercase tracking-widest text-indigo-700">Teacher workspace</p>
+      <h1 class="mt-1 text-3xl font-black">Set quiz questions</h1>
+      <p class="mt-2 text-slate-600">Choose a quiz event, add or edit questions, then make them available to students when you are ready. Correct choices are never sent to the student quiz page.</p>
+    </section>
+    <div id="notice" class="hidden rounded-xl border p-4 text-sm" role="status"></div>
+    <section class="rounded-2xl bg-white p-6 shadow-sm">
+      <div class="grid gap-4 sm:grid-cols-2">
+        <label class="text-sm font-semibold">Search quiz events
+          <div id="quiz-event-search-container" class="relative mt-1">
+            <input id="quiz-event-search" type="search" autocomplete="off" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" placeholder="Enter quiz name" aria-autocomplete="list" aria-controls="quiz-event-suggestions">
+            <div id="quiz-event-suggestions" class="absolute left-0 right-0 top-full z-10 mt-1 hidden max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg" role="listbox"></div>
+          </div>
+        </label>
+        <label class="text-sm font-semibold">Select quiz event
+          <select id="quiz-event" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal"></select>
+        </label>
+      </div>
+      <p id="question-count" class="mt-3 text-sm text-slate-500"></p>
+      <div class="mt-5 flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <button id="publish-questions" type="button" class="rounded-lg bg-indigo-700 px-5 py-3 font-bold text-white hover:bg-indigo-600 disabled:cursor-not-allowed disabled:bg-slate-400">Make questions available</button>
+        <p id="questions-availability-status" class="text-sm font-semibold text-slate-600" role="status" aria-live="polite">Select a quiz event to manage availability.</p>
+      </div>
+      <form id="question-form" class="mt-6 grid gap-4 md:grid-cols-2">
+        <input type="hidden" name="question_id">
+        <label class="text-sm font-semibold md:col-span-2">Question
+          <input name="question_text" maxlength="500" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal">
+        </label>
+        <label class="text-sm font-semibold">Choice A<input name="option_a" maxlength="250" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal"></label>
+        <label class="text-sm font-semibold">Choice B<input name="option_b" maxlength="250" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal"></label>
+        <label class="text-sm font-semibold">Choice C<input name="option_c" maxlength="250" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal"></label>
+        <label class="text-sm font-semibold">Choice D<input name="option_d" maxlength="250" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal"></label>
+        <label class="text-sm font-semibold">Correct choice
+          <select name="correct_option" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2">
+            <option value="A">A</option><option value="B">B</option><option value="C">C</option><option value="D">D</option>
+          </select>
+        </label>
+        <div class="flex items-center gap-3 self-end">
+          <button id="question-submit" class="rounded-lg bg-indigo-700 px-5 py-3 font-bold text-white hover:bg-indigo-600 disabled:cursor-not-allowed disabled:bg-slate-400">Save question</button>
+          <button id="cancel-question-edit" type="button" class="hidden rounded-lg border border-slate-300 px-4 py-3 font-bold text-slate-700 hover:bg-slate-50">Cancel edit</button>
+        </div>
+      </form>
+    </section>
+    <section class="rounded-2xl bg-white p-6 shadow-sm">
+      <h2 class="text-xl font-bold">Questions saved</h2>
+      <ol id="question-list" class="mt-4 list-decimal space-y-3 pl-5 text-sm"></ol>
+    </section>
+  </main>
+  <script>
+    const $ = (selector) => document.querySelector(selector);
+    const form = $("#question-form");
+    const notice = $("#notice");
+    const eventSelect = $("#quiz-event");
+    let quizEvents = [];
+    let questions = [];
+
+    function showNotice(message, isError = false) {
+      notice.textContent = message;
+      notice.className = `rounded-xl border p-4 text-sm ${isError ? "border-rose-300 bg-rose-50 text-rose-800" : "border-emerald-300 bg-emerald-50 text-emerald-800"}`;
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+
+    async function api(url, options = {}) {
+      const response = await fetch(url, {
+        ...options,
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) }
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Request failed.");
+      return body;
+    }
+
+    function renderAvailability(event, questionCount) {
+      const status = $("#questions-availability-status");
+      const publishButton = $("#publish-questions");
+      const published = Boolean(event && event.questions_published);
+      if (!event) {
+        status.textContent = "Select a quiz event to manage availability.";
+        status.className = "text-sm font-semibold text-slate-600";
+      } else if (published) {
+        status.textContent = "Questions are available to students.";
+        status.className = "text-sm font-semibold text-emerald-700";
+      } else if (!questionCount) {
+        status.textContent = "Questions are not available. Add at least one question before publishing.";
+        status.className = "text-sm font-semibold text-amber-700";
+      } else {
+        status.textContent = "Questions are not available to students yet.";
+        status.className = "text-sm font-semibold text-amber-700";
+      }
+
+      publishButton.textContent = published ? "Questions available" : "Make questions available";
+      publishButton.disabled = !event || published || questionCount === 0;
+      form.querySelectorAll("input, select, button").forEach((control) => {
+        control.disabled = !event || published;
+      });
+    }
+
+    function renderQuestions() {
+      const event = quizEvents.find((item) => item.event_id === eventSelect.value);
+      const published = Boolean(event && event.questions_published);
+      $("#question-list").innerHTML = questions.length
+        ? questions.map((question) => `
+            <li class="rounded-lg border border-slate-200 p-4">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p class="font-semibold">${escapeHtml(question.question_text)}</p>
+                  <p class="mt-2 text-xs text-slate-600">A. ${escapeHtml(question.option_a)} · B. ${escapeHtml(question.option_b)} · C. ${escapeHtml(question.option_c)} · D. ${escapeHtml(question.option_d)}</p>
+                  <p class="mt-1 text-xs font-semibold text-emerald-700">Correct answer: ${escapeHtml(question.correct_option)}</p>
+                </div>
+                <button type="button" class="rounded-lg border border-indigo-200 px-3 py-1.5 text-sm font-bold text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50" data-edit-question="${question.question_id}" ${published ? "disabled" : ""}>Edit</button>
+              </div>
+            </li>`).join("")
+        : '<li class="list-none text-slate-500">No questions saved yet.</li>';
+      $("#question-count").textContent =
+        `${questions.length} question${questions.length === 1 ? "" : "s"} saved.`;
+      renderAvailability(event, questions.length);
+    }
+
+    async function loadQuestions() {
+      const eventId = eventSelect.value;
+      if (!eventId) {
+        questions = [];
+        $("#question-count").textContent = "Create a quiz event in the teacher portal first.";
+        $("#question-list").innerHTML = '<li class="list-none text-slate-500">No quiz event selected.</li>';
+        renderAvailability(null, 0);
+        return;
+      }
+      questions = await api(`/api/events/${encodeURIComponent(eventId)}/questions`);
+      renderQuestions();
+    }
+
+    async function loadEvents(preferredEventId) {
+      const events = await api("/api/events");
+      quizEvents = events.filter((event) => event.event_type === "quiz");
+      const requestedEvent = preferredEventId || new URLSearchParams(location.search).get("event");
+      eventSelect.innerHTML = quizEvents.length
+        ? quizEvents.map((event) => `<option value="${event.event_id}">${escapeHtml(event.title)} · ${escapeHtml(event.event_date)} · Ends ${escapeHtml(event.end_time || "at end of day")}</option>`).join("")
+        : '<option value="">No quiz events created</option>';
+      if (requestedEvent && quizEvents.some((event) => event.event_id === requestedEvent)) {
+        eventSelect.value = requestedEvent;
+      }
+      const selectedEvent = quizEvents.find((event) => event.event_id === eventSelect.value);
+      $("#quiz-event-search").value = selectedEvent ? selectedEvent.title : "";
+      $("#quiz-event-suggestions").classList.add("hidden");
+      await loadQuestions();
+    }
+
+    function renderQuizEventSuggestions() {
+      const suggestions = $("#quiz-event-suggestions");
+      const searchTerm = $("#quiz-event-search").value.trim().toLowerCase();
+      if (!searchTerm) {
+        suggestions.replaceChildren();
+        suggestions.classList.add("hidden");
+        return;
+      }
+
+      const matchingEvents = quizEvents.filter((event) =>
+        event.title.toLowerCase().includes(searchTerm)
+      );
+      suggestions.innerHTML = matchingEvents.length
+        ? matchingEvents.map((event) => `
+            <button type="button" class="block w-full px-4 py-2 text-left text-sm hover:bg-indigo-50" role="option" data-event-id="${event.event_id}">
+              <span class="block font-semibold text-slate-900">${escapeHtml(event.title)}</span>
+              <span class="block text-xs text-slate-500">${escapeHtml(event.event_date)} · Ends ${escapeHtml(event.end_time || "at end of day")}</span>
+            </button>`).join("")
+        : '<p class="px-4 py-2 text-sm text-slate-500">No matching quiz events.</p>';
+      suggestions.classList.remove("hidden");
+    }
+
+    function selectQuizEvent(eventId) {
+      const selectedEvent = quizEvents.find((event) => event.event_id === eventId);
+      if (!selectedEvent) return;
+      eventSelect.value = eventId;
+      $("#quiz-event-search").value = selectedEvent.title;
+      $("#quiz-event-suggestions").classList.add("hidden");
+      eventSelect.dispatchEvent(new Event("change"));
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!eventSelect.value) return;
+      try {
+        const values = Object.fromEntries(new FormData(form));
+        const questionId = values.question_id;
+        delete values.question_id;
+        await api(
+          `/api/events/${encodeURIComponent(eventSelect.value)}/questions${questionId ? `/${encodeURIComponent(questionId)}` : ""}`,
+          {
+            method: questionId ? "PUT" : "POST",
+            body: JSON.stringify(values)
+          }
+        );
+        form.reset();
+        $("#question-submit").textContent = "Save question";
+        $("#cancel-question-edit").classList.add("hidden");
+        showNotice(questionId ? "Question updated." : "Question saved.");
+        await loadQuestions();
+      } catch (error) {
+        showNotice(error.message, true);
+      }
+    });
+
+    $("#question-list").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-edit-question]");
+      if (!button) return;
+      const question = questions.find(
+        (item) => String(item.question_id) === button.dataset.editQuestion
+      );
+      if (!question) return;
+      form.elements.question_id.value = question.question_id;
+      form.elements.question_text.value = question.question_text;
+      form.elements.option_a.value = question.option_a;
+      form.elements.option_b.value = question.option_b;
+      form.elements.option_c.value = question.option_c;
+      form.elements.option_d.value = question.option_d;
+      form.elements.correct_option.value = question.correct_option;
+      $("#question-submit").textContent = "Update question";
+      $("#cancel-question-edit").classList.remove("hidden");
+      form.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
+    $("#cancel-question-edit").addEventListener("click", () => {
+      form.reset();
+      $("#question-submit").textContent = "Save question";
+      $("#cancel-question-edit").classList.add("hidden");
+    });
+
+    $("#publish-questions").addEventListener("click", async () => {
+      const eventId = eventSelect.value;
+      if (!eventId) return;
+      const confirmed = window.confirm(
+        "Make these quiz questions available to students now? Once available, they cannot be turned off or edited."
+      );
+      if (!confirmed) return;
+      try {
+        await api(`/api/events/${encodeURIComponent(eventId)}/questions/publish`, {
+          method: "POST"
+        });
+        showNotice("Questions are now available to students and can no longer be edited.");
+        await loadEvents(eventId);
+      } catch (error) {
+        showNotice(error.message, true);
+      }
+    });
+
+    eventSelect.addEventListener("change", () => {
+      const selectedEvent = quizEvents.find(
+        (event) => event.event_id === eventSelect.value
+      );
+      $("#quiz-event-search").value = selectedEvent ? selectedEvent.title : "";
+      $("#quiz-event-suggestions").classList.add("hidden");
+      form.reset();
+      $("#question-submit").textContent = "Save question";
+      $("#cancel-question-edit").classList.add("hidden");
+      loadQuestions().catch((error) => showNotice(error.message, true));
+    });
+    $("#quiz-event-search").addEventListener("input", renderQuizEventSuggestions);
+    $("#quiz-event-suggestions").addEventListener("click", (event) => {
+      const option = event.target.closest("[data-event-id]");
+      if (option) selectQuizEvent(option.dataset.eventId);
+    });
+    $("#teacher-menu-toggle").addEventListener("click", () => {
+      const menu = $("#teacher-menu");
+      const isExpanded = $("#teacher-menu-toggle").getAttribute("aria-expanded") === "true";
+      $("#teacher-menu-toggle").setAttribute("aria-expanded", String(!isExpanded));
+      menu.classList.toggle("hidden", isExpanded);
+    });
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest("#teacher-menu-toggle, #teacher-menu")) {
+        $("#teacher-menu").classList.add("hidden");
+        $("#teacher-menu-toggle").setAttribute("aria-expanded", "false");
+      }
+      if (!event.target.closest("#quiz-event-search-container")) {
+        $("#quiz-event-suggestions").classList.add("hidden");
+      }
+    });
+    $("#logout").addEventListener("click", async () => {
+      try {
+        await api("/api/auth/logout", { method: "POST" });
+        window.location.assign("/");
+      } catch (error) {
+        showNotice(error.message, true);
+      }
+    });
+    loadEvents().catch((error) => showNotice(error.message, true));
+  </script>
+</body>
+</html>

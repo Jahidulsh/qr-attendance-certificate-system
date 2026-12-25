@@ -1,7 +1,6 @@
-# Event Attendance and Quiz Portal
+# AttendX: QR attendance, quiz and certificate system
 
-The application has separate teacher and student portals. Login is intentionally
-not enabled yet.
+The application has separate teacher and student portals with login.
 
 ## Run on Windows
 
@@ -41,7 +40,7 @@ the QR; the downloaded QR points back to the address currently being used.
    receive a participant certificate record.
 4. For quiz events, answer and submit each question once.
 5. The portal displays the database-backed certificate record. Quiz submissions
-   create rank certificate records. Certificate records are not image files.
+   create rank certificate records. Certificates can be downloaded as PDF files.
 
 The event QR opens the check-in page. On-site attendance QR codes include an
 event-specific token, so they must be scanned from the teacher's QR. The

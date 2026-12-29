@@ -5,9 +5,5 @@ services:
     buildCommand: pip install -r backend/requirements.txt
     startCommand: gunicorn --chdir backend app:app --bind 0.0.0.0:$PORT
     envVars:
-      - key: ATTENDANCE_THRESHOLD
-        value: "75"
-      - key: SMTP_HOST
-        value: "smtp.gmail.com"
-      - key: SMTP_PORT
-        value: "587"
+      - key: SECRET_KEY
+        generateValue: true

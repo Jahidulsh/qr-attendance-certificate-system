@@ -3,170 +3,107 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in | Event Portal</title>
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <title>Sign in | AttendX</title>
+  <style>@view-transition { navigation: auto; }</style>
+  <link rel="expect" href="#page" blocking="render">
+  <link rel="stylesheet" href="/theme/app.css">
+  <link rel="stylesheet" href="/theme/tailwind.css">
+  <script src="https://cdn.tailwindcss.com/3.4.17" defer></script>
+  <script src="/theme/tailwind-config.js" defer></script>
 </head>
-<body class="grid min-h-screen place-items-center bg-slate-950 px-5 py-10 text-slate-900">
-  <main class="w-full max-w-xl rounded-2xl bg-white p-6 shadow-xl sm:p-8">
-    <a href="/" class="text-sm font-bold text-indigo-700 hover:text-indigo-600">← Event Portal</a>
-    <p class="mt-6 text-sm font-bold uppercase tracking-widest text-indigo-700">Account access</p>
-    <h1 class="mt-1 text-3xl font-black">Sign in</h1>
-    <div id="role-context" class="mt-3 hidden items-center justify-between gap-4">
-      <p class="font-semibold text-slate-700"><span id="role-name"></span> account</p>
-      <a href="/" class="text-sm font-semibold text-indigo-700 hover:text-indigo-600">Change role</a>
-    </div>
-    <p id="role-required" class="mt-5 hidden rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-      Select your role on the event portal page to continue.
-    </p>
-
-    <div id="notice" class="mt-5 hidden rounded-xl border p-4 text-sm" role="status"></div>
-
-    <section id="login-panel" class="mt-6 hidden">
-      <h2 id="login-heading" class="text-lg font-bold"></h2>
-      <form id="login-form" class="mt-4 space-y-4">
-        <label class="block text-sm font-semibold">
-          <span id="identity-caption">ID or UID</span>
-          <input name="user_id" required maxlength="40" autocomplete="username" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal">
-        </label>
-        <label class="block text-sm font-semibold">Password
-          <input name="password" type="password" required autocomplete="current-password" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal">
-        </label>
-        <button class="w-full rounded-lg bg-indigo-700 px-5 py-3 font-bold text-white hover:bg-indigo-600">Sign in</button>
-      </form>
-      <button id="show-register" type="button" class="mt-4 w-full rounded-lg border border-slate-300 px-5 py-3 font-bold text-indigo-700 hover:bg-slate-50">Create account</button>
+<body class="min-h-screen bg-navy">
+  <script src="/theme/app.js"></script>
+  <main id="page" class="mx-auto grid min-h-screen max-w-6xl items-center gap-x-14 gap-y-8 px-5 py-10 lg:grid-cols-[1fr_470px]">
+    <section class="text-white">
+      <a href="/" class="logo">Attend<b>X</b></a>
+      <h1 class="mt-6 max-w-md text-4xl font-black leading-tight sm:text-5xl">Sign in to your events</h1>
+      <div class="scene mt-10 !h-[330px] max-w-lg max-lg:hidden" aria-hidden="true"><div class="scene-photo" data-tilt="8"></div></div>
     </section>
-
-    <section id="register-panel" class="mt-6 hidden">
-      <h2 class="text-lg font-bold">Create <span id="register-role"></span> account</h2>
-      <p class="mt-1 text-sm text-slate-600">Use your name and choose a password with at least 8 characters.</p>
-      <form id="register-form" class="mt-4 space-y-4">
-        <label class="block text-sm font-semibold">Full name
-          <input name="full_name" required maxlength="120" autocomplete="name" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal">
-        </label>
-        <label class="block text-sm font-semibold">
-          <span id="register-identity-caption">ID or UID</span>
-          <input name="user_id" required maxlength="40" autocomplete="username" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal">
-        </label>
-        <label class="block text-sm font-semibold">Password
-          <input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal">
-        </label>
-        <label class="block text-sm font-semibold">Confirm password
-          <input name="confirm_password" type="password" required minlength="8" maxlength="128" autocomplete="new-password" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal">
-        </label>
-        <button class="w-full rounded-lg bg-emerald-700 px-5 py-3 font-bold text-white hover:bg-emerald-600">Create account</button>
-      </form>
-      <button id="back-to-login" type="button" class="mt-4 w-full rounded-lg border border-slate-300 px-5 py-3 font-bold text-slate-700 hover:bg-slate-50">Back to sign in</button>
+    <section>
+      <fieldset id="role-choice"><legend class="mb-3 font-bold text-white">I am a</legend>
+        <div class="grid grid-cols-2 gap-4">
+          <label class="tile flex items-center p-3" data-tilt="8"><input type="radio" name="role" value="student"><i data-icon="user" data-iso="blue"></i><strong class="text-lg">Student</strong></label>
+          <label class="tile flex items-center p-3" data-tilt="8"><input type="radio" name="role" value="teacher"><i data-icon="school" data-iso=""></i><strong class="text-lg">Teacher</strong></label>
+        </div></fieldset>
+      <p id="role-required" class="mt-7 text-slate-200">Choose Student or Teacher to continue.</p>
+      <div id="account-card" class="flip mt-7" hidden><div class="flip-in">
+        <form id="login-form" class="grid content-start gap-5 rounded-2xl bg-white p-6 sm:p-7">
+          <h2 class="text-2xl font-black"><span data-role></span> sign in</h2>
+          <div data-notice role="status" class="empty:hidden"></div>
+          <label class="field"><span data-id-label></span><input name="user_id" required class="input" maxlength="40" autocomplete="username"></label><label class="field">Password<input name="password" required class="input" type="password" autocomplete="current-password"></label>
+          <button class="btn w-full">Sign in</button>
+          <p class="text-center">New here? <button type="button" class="link" data-turn>Create an account</button></p></form>
+        <form id="register-form" class="grid content-start gap-4 rounded-2xl bg-white p-6 sm:p-7" inert>
+          <h2 class="text-2xl font-black">New <span data-role class="lowercase"></span> account</h2>
+          <div data-notice role="status" class="empty:hidden"></div>
+          <label class="field">Full name<input name="full_name" required class="input" maxlength="120" autocomplete="name"></label><label class="field"><span data-id-label></span><input name="user_id" required class="input" maxlength="40" autocomplete="username"></label><label class="field">Password<input name="password" required class="input" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="At least 8 characters"></label><label class="field">Password again<input name="confirm_password" required class="input" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label>
+          <button class="btn btn-sun w-full">Create account</button>
+          <p class="text-center">Already have an account? <button type="button" class="link" data-turn>Sign in</button></p></form>
+      </div></div>
     </section>
   </main>
   <script>
-    const $ = (selector) => document.querySelector(selector);
-    const search = new URLSearchParams(window.location.search);
-    const notice = $("#notice");
+    const params = new URLSearchParams(location.search);
     const loginForm = $("#login-form");
     const registerForm = $("#register-form");
-    let selectedRole = "";
+    let role = "";
 
-    function showNotice(message, isError = false) {
-      notice.textContent = message;
-      notice.className = `mt-5 rounded-xl border p-4 text-sm ${isError ? "border-rose-300 bg-rose-50 text-rose-800" : "border-emerald-300 bg-emerald-50 text-emerald-800"}`;
+    // Go back to the page that asked for the sign-in, but only inside this site and for this role.
+    function afterSignIn() {
+      const home = role === "teacher" ? "/teacher.html" : "/student.html";
+      const next = params.get("next") || "";
+      const isLocal = next.startsWith("/") && !next.startsWith("//") && !next.includes("\\");
+      const needs = next.startsWith("/teacher") || next.startsWith("/dashboard") ? "teacher" : next.startsWith("/student") ? "student" : role;
+      saved("attendx-account", null);
+      location.assign(isLocal && needs === role ? next : home);
     }
 
-    async function api(url, options = {}) {
-      const response = await fetch(url, {
-        ...options,
-        headers: { "Content-Type": "application/json", ...(options.headers || {}) }
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || "Request failed.");
-      return body;
+    function chooseRole(value) {
+      role = value;
+      $(`[name=role][value=${role}]`).checked = true;
+      document.querySelectorAll("[data-role]").forEach((item) => { item.textContent = role === "teacher" ? "Teacher" : "Student"; });
+      document.querySelectorAll("[data-id-label]").forEach((item) => { item.textContent = role === "teacher" ? "Teacher UID" : "Student ID"; });
+      $("#role-required").hidden = true;
+      $("#account-card").hidden = false;
     }
 
-    function redirectAfterSignIn(role) {
-      const next = search.get("next");
-      if (next && next.startsWith("/") && !next.startsWith("//")) {
-        const requiredRole = next.startsWith("/teacher") || next.startsWith("/dashboard")
-          ? "teacher"
-          : next.startsWith("/student") ? "student" : "";
-        if (!requiredRole || requiredRole === role) {
-          window.location.assign(next);
-          return;
-        }
-      }
-      window.location.assign(role === "teacher" ? "/teacher.html" : "/student.html");
+    function turnCard() {
+      const turned = $("#account-card").classList.toggle("turned");
+      loginForm.inert = turned;
+      registerForm.inert = !turned;
+      $("input", turned ? registerForm : loginForm).focus({ preventScroll: true });
     }
 
-    function chooseRole(role) {
-      selectedRole = role;
-      const isStudent = role === "student";
-      $("#role-name").textContent = isStudent ? "Student" : "Teacher";
-      $("#role-context").classList.remove("hidden");
-      $("#role-context").classList.add("flex");
-      $("#role-required").classList.add("hidden");
-      $("#login-heading").textContent = `${isStudent ? "Student" : "Teacher"} sign in`;
-      $("#identity-caption").textContent = isStudent ? "Student ID" : "Teacher UID";
-      $("#register-role").textContent = isStudent ? "student" : "teacher";
-      $("#register-identity-caption").textContent = isStudent ? "Student ID" : "Teacher UID";
-      $("#login-panel").classList.remove("hidden");
-      $("#register-panel").classList.add("hidden");
-      notice.classList.add("hidden");
-      loginForm.reset();
-      registerForm.reset();
-    }
-
-    $("#show-register").addEventListener("click", () => {
-      if (!selectedRole) return;
-      $("#login-panel").classList.add("hidden");
-      $("#register-panel").classList.remove("hidden");
-      notice.classList.add("hidden");
-    });
-
-    $("#back-to-login").addEventListener("click", () => {
-      $("#register-panel").classList.add("hidden");
-      $("#login-panel").classList.remove("hidden");
-      notice.classList.add("hidden");
-    });
-
-    loginForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
+    async function send(form, address, values) {
+      const notice = $("[data-notice]", form);
+      const button = $("button:not([type])", form);
+      notice.innerHTML = "";
+      button.disabled = true;
       try {
-        await api("/api/auth/login", {
-          method: "POST",
-          body: JSON.stringify({
-            ...Object.fromEntries(new FormData(loginForm)),
-            role: selectedRole
-          })
-        });
-        redirectAfterSignIn(selectedRole);
+        await api(address, { method: "POST", body: JSON.stringify({ ...values, role }) });
+        afterSignIn();
       } catch (error) {
-        showNotice(error.message, true);
+        notice.innerHTML = noteHtml(error.message, "bad");
+        button.disabled = false;
       }
-    });
+    }
 
-    registerForm.addEventListener("submit", async (event) => {
+    document.querySelectorAll("[data-turn]").forEach((button) => button.addEventListener("click", turnCard));
+    document.querySelectorAll("[name=role]").forEach((input) => input.addEventListener("change", () => chooseRole(input.value)));
+    loginForm.addEventListener("submit", (event) => {
       event.preventDefault();
-      const values = Object.fromEntries(new FormData(registerForm));
-      if (values.password !== values.confirm_password) {
-        showNotice("Passwords do not match.", true);
+      send(loginForm, "/api/auth/login", Object.fromEntries(new FormData(loginForm)));
+    });
+    registerForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const { confirm_password: again, ...values } = Object.fromEntries(new FormData(registerForm));
+      if (values.password !== again) {
+        $("[data-notice]", registerForm).innerHTML = noteHtml("The two passwords are not the same.", "bad");
         return;
       }
-      delete values.confirm_password;
-      try {
-        await api("/api/auth/register", {
-          method: "POST",
-          body: JSON.stringify({ ...values, role: selectedRole })
-        });
-        redirectAfterSignIn(selectedRole);
-      } catch (error) {
-        showNotice(error.message, true);
-      }
+      send(registerForm, "/api/auth/register", values);
     });
-
-    const requestedRole = search.get("role");
-    if (requestedRole === "student" || requestedRole === "teacher") {
-      chooseRole(requestedRole);
-    } else {
-      $("#role-required").classList.remove("hidden");
-    }
+    if (["student", "teacher"].includes(params.get("role"))) chooseRole(params.get("role"));
   </script>
 </body>
 </html>

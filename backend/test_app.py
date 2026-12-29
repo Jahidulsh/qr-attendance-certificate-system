@@ -145,7 +145,7 @@ class EventWorkflowTests(unittest.TestCase):
         legacy_quiz_published = conn.execute(
             "SELECT questions_published FROM events WHERE event_id = 'legacy-quiz'"
         ).fetchone()["questions_published"]
-        self.assertEqual(version, 6)
+        self.assertEqual(version, 8)
         self.assertIn("password_hash", columns)
         self.assertIn("role", columns)
         self.assertIn("user_id", columns)
@@ -265,66 +265,38 @@ class EventWorkflowTests(unittest.TestCase):
             response,
         ]
         for page in teacher_pages:
-            self.assertIn(b"teacher-menu-toggle", page.data)
-            for label in (
-                b"Main page",
-                b"Search certificates",
-                b"View attendance",
-                b"Quiz rankings",
-                b"Online meeting links",
-                b"Quiz setup",
-            ):
-                self.assertIn(label, page.data)
+            self.assertIn(b'id="side"', page.data)
+            self.assertIn(b"/theme/app.js", page.data)
             page.close()
 
-        main_page = self.client.get("/teacher.html")
-        self.assertIn(b"Quiz question portal", main_page.data)
-        self.assertIn(b"Meeting link portal", main_page.data)
-        main_page.close()
+        # Every page draws its menu from this shared file.
+        menu = self.client.get("/theme/app.js")
+        for label in (
+            b"All events", b"Create event", b"View attendance", b"Online meeting links",
+            b"Question generator", b"Quiz setup", b"Quiz rankings", b"Student answers",
+            b"Search certificates", b"My profile", b"Show certificates", b"Sign out",
+        ):
+            self.assertIn(label, menu.data)
+        menu.close()
+
+        page = self.client.get("/teacher.html")
+        for part in (
+            b"event-form", b"teacher-certificate-form", b"attendance-event-search",
+            b"attendance-student-search-form", b"teacher-online-links-panel", b"online-event-search",
+            b"Make link available", b"teacher-quiz-rankings-panel", b"quiz-event-search",
+        ):
+            self.assertIn(part, page.data)
+        page.close()
+
+        quiz_setup_page = self.client.get("/teacher-quiz.html")
+        for part in (b"question-form", b"publish-questions", b"cancel-question-edit"):
+            self.assertIn(part, quiz_setup_page.data)
+        quiz_setup_page.close()
 
         student = self.create_student_client("ST-MENU", "Student Menu")
         student_page = student.get("/student.html")
-        self.assertIn(b"student-menu-toggle", student_page.data)
-        self.assertIn(b"All events", student_page.data)
-        self.assertIn(b"Show certificates", student_page.data)
+        self.assertIn(b'id="side"', student_page.data)
         student_page.close()
-
-        certificate_page = self.client.get("/teacher.html?view=certificates")
-        self.assertEqual(certificate_page.status_code, 200)
-        self.assertIn(b"teacher-certificate-form", certificate_page.data)
-        self.assertIn(b"Search certificates", certificate_page.data)
-        certificate_page.close()
-
-        attendance_page = self.client.get("/teacher.html?view=attendance")
-        self.assertEqual(attendance_page.status_code, 200)
-        self.assertIn(b"attendance-event-search", attendance_page.data)
-        self.assertIn(b"attendance-student-search-form", attendance_page.data)
-        self.assertNotIn(b"Open student check-in", attendance_page.data)
-        attendance_page.close()
-
-        online_links_page = self.client.get("/teacher.html?view=online-links")
-        self.assertEqual(online_links_page.status_code, 200)
-        self.assertIn(b"teacher-online-links-panel", online_links_page.data)
-        self.assertIn(b"online-event-search", online_links_page.data)
-        self.assertIn(b"online-event-suggestions", online_links_page.data)
-        self.assertIn(b"online-event-select", online_links_page.data)
-        self.assertIn(b"Make link available", online_links_page.data)
-        online_links_page.close()
-
-        quiz_rankings_page = self.client.get("/teacher.html?view=quiz-rankings")
-        self.assertEqual(quiz_rankings_page.status_code, 200)
-        self.assertIn(b"teacher-quiz-rankings-panel", quiz_rankings_page.data)
-        self.assertIn(b"quiz-event-search", quiz_rankings_page.data)
-        quiz_rankings_page.close()
-
-        quiz_setup_page = self.client.get("/teacher-quiz.html")
-        self.assertEqual(quiz_setup_page.status_code, 200)
-        self.assertIn(b"teacher-menu-toggle", quiz_setup_page.data)
-        self.assertIn(b"quiz-event-search", quiz_setup_page.data)
-        self.assertIn(b"quiz-event-suggestions", quiz_setup_page.data)
-        self.assertIn(b"publish-questions", quiz_setup_page.data)
-        self.assertIn(b"cancel-question-edit", quiz_setup_page.data)
-        quiz_setup_page.close()
 
     def test_teacher_can_search_event_attendees_by_student_id(self):
         event_id = self.create_event("Attendance Search Event", "attendance")

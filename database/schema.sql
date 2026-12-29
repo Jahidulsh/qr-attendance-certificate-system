@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS events (
     meeting_link_published INTEGER NOT NULL DEFAULT 0
         CHECK (meeting_link_published IN (0, 1)),
     description TEXT NOT NULL DEFAULT '',
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by INTEGER REFERENCES accounts(account_id) ON DELETE SET NULL
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS events_title_unique
@@ -35,6 +36,28 @@ CREATE TABLE IF NOT EXISTS accounts (
     UNIQUE (role, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS account_profiles (
+    account_id INTEGER PRIMARY KEY,
+    headline TEXT NOT NULL DEFAULT '',
+    department TEXT NOT NULL DEFAULT '',
+    bio TEXT NOT NULL DEFAULT '',
+    skills_json TEXT NOT NULL DEFAULT '[]',
+    links_json TEXT NOT NULL DEFAULT '{}',
+    photo BLOB,
+    photo_version INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (account_id) REFERENCES accounts(account_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS account_awards (
+    award_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    year INTEGER,
+    detail TEXT NOT NULL DEFAULT '',
+    position INTEGER NOT NULL,
+    FOREIGN KEY (account_id) REFERENCES accounts(account_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS event_attendance (
     event_id TEXT NOT NULL,
     student_id TEXT NOT NULL,
@@ -43,6 +66,14 @@ CREATE TABLE IF NOT EXISTS event_attendance (
     PRIMARY KEY (event_id, student_id),
     FOREIGN KEY (event_id) REFERENCES events(event_id) ON DELETE CASCADE,
     FOREIGN KEY (student_id) REFERENCES students(student_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS quiz_subquizzes (
+    subquiz_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT NOT NULL,
+    title TEXT NOT NULL COLLATE NOCASE,
+    UNIQUE (event_id, title),
+    FOREIGN KEY (event_id) REFERENCES events(event_id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS quiz_questions (
@@ -55,6 +86,48 @@ CREATE TABLE IF NOT EXISTS quiz_questions (
     option_d TEXT NOT NULL,
     correct_option TEXT NOT NULL CHECK (correct_option IN ('A', 'B', 'C', 'D')),
     position INTEGER NOT NULL,
+    subquiz_id INTEGER REFERENCES quiz_subquizzes(subquiz_id) ON DELETE SET NULL,
+    explanation TEXT,
+    source_text TEXT,
+    source_page INTEGER,
+    difficulty TEXT,
+    FOREIGN KEY (event_id) REFERENCES events(event_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS quiz_materials (
+    material_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT NOT NULL UNIQUE,
+    file_name TEXT NOT NULL,
+    page_count INTEGER NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (event_id) REFERENCES events(event_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS material_topics (
+    topic_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    material_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    related_json TEXT NOT NULL,
+    sentences_json TEXT NOT NULL,
+    FOREIGN KEY (material_id) REFERENCES quiz_materials(material_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS question_drafts (
+    draft_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT NOT NULL,
+    subquiz_title TEXT NOT NULL,
+    question_text TEXT NOT NULL,
+    option_a TEXT NOT NULL,
+    option_b TEXT NOT NULL,
+    option_c TEXT NOT NULL,
+    option_d TEXT NOT NULL,
+    correct_option TEXT NOT NULL CHECK (correct_option IN ('A', 'B', 'C', 'D')),
+    explanation TEXT NOT NULL DEFAULT '',
+    source_text TEXT NOT NULL DEFAULT '',
+    source_page INTEGER,
+    difficulty TEXT NOT NULL CHECK (difficulty IN ('easy', 'medium', 'hard')),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (event_id) REFERENCES events(event_id) ON DELETE CASCADE
 );
 

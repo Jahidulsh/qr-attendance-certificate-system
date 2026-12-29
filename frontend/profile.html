@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Profile | AttendX</title>
+  <style>@view-transition { navigation: auto; }</style>
+  <link rel="expect" href="#page" blocking="render">
+  <link rel="stylesheet" href="/theme/app.css">
+  <link rel="stylesheet" href="/theme/tailwind.css">
+  <script src="https://cdn.tailwindcss.com/3.4.17" defer></script>
+  <script src="/theme/tailwind-config.js" defer></script>
+</head>
+<body data-page="profile">
+<div class="frame">
+  <aside id="side" class="side"></aside>
+  <div class="topbar"><a href="/" class="logo">Attend<b>X</b></a>
+    <button id="menu-toggle" type="button" aria-expanded="false" aria-controls="side">Menu</button></div>
+  <script src="/theme/app.js"></script>
+  <script>setUpFrame();</script>
+  <main id="page" class="page">
+    <div id="notice" class="mb-6 empty:hidden" role="status" aria-live="polite"></div>
+    <div id="profile" aria-live="polite"></div>
+  </main>
+</div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const fail = (error) => showNotice(error.message, "bad");
+    const LINKS = { github: "GitHub", linkedin: "LinkedIn", website: "Website" };
+    let account;
+    let profile;
+
+    // ---------- Show ----------
+    function badgeCard(item) {
+      return `<button type="button" class="badge flip ${item.earned ? "" : "locked"}" aria-pressed="false" data-badge>
+        <span class="flip-in">
+          <span>${iso(item.earned ? item.icon : "lock", item.earned ? "" : "grey")}
+            <strong>${escapeHtml(item.title)}</strong>
+            <span class="text-sm ${item.earned ? "font-bold text-[#0b553f]" : ""}">${item.earned ? "Earned" : `${item.value} of ${item.target}`}</span></span>
+          <span><strong>How to earn it</strong><span class="text-sm">${escapeHtml(item.rule)}</span></span></span></button>`;
+    }
+
+    function drawProfile() {
+      const mine = profile.is_owner;
+      const teacher = profile.role === "teacher";
+      const earned = profile.badges.filter((item) => item.earned).length;
+      const box = (title, body, add = "") => `<section class="card card-pad"><h2 class="mb-3 text-xl font-black">${title}</h2>
+        ${body || (mine ? `<p class="muted">${add} <button type="button" class="link" data-act="edit">Add now</button></p>` : '<p class="muted">Nothing here yet.</p>')}</section>`;
+      document.title = `${profile.full_name} | AttendX`;
+      $("#profile").innerHTML = `
+        <section class="card">
+          <div class="cover"></div>
+          <div class="flex flex-wrap items-end gap-x-5 gap-y-4 px-5 pb-6 sm:px-7">
+            <div class="photo-block" data-tilt="22">${avatar(profile.full_name, profile.photo_url)}</div>
+            <div class="min-w-0 flex-1 basis-64 pt-4"><h1 class="break-words text-3xl font-black leading-tight">${escapeHtml(profile.full_name)}</h1>
+              ${profile.headline ? `<p class="mt-1 text-lg font-semibold">${escapeHtml(profile.headline)}</p>` : ""}
+              <p class="muted mt-1">${teacher ? "Teacher" : "Student"} ${escapeHtml(profile.user_id)}${profile.department ? `, ${escapeHtml(profile.department)}` : ""}</p></div>
+            ${mine ? `<div class="flex flex-wrap gap-3"><button type="button" class="btn btn-plain" data-act="photo">${icon("camera")}${profile.photo_url ? "Change photo" : "Add photo"}</button>
+              <button type="button" class="btn" data-act="edit">${icon("pencil")}Edit profile</button></div>` : ""}
+          </div></section>
+        ${profile.missing.length ? `<div class="note note-warning mt-6 flex-wrap items-center">${icon("star")}<span class="flex-1 basis-64">Finish your profile: ${escapeHtml(profile.missing.map((text) => text.toLowerCase()).join(", "))}.</span>
+          <button type="button" class="btn btn-sun btn-small" data-act="edit">Finish now</button></div>` : ""}
+        <dl class="mt-7 grid grid-cols-2 gap-x-4 gap-y-6 lg:grid-cols-4">${profile.stats.map((item) => `
+          <div class="tile p-4" data-tilt="8"><dt class="muted text-sm font-semibold">${escapeHtml(item.label)}</dt><dd class="text-3xl font-black">${escapeHtml(item.value)}</dd></div>`).join("")}</dl>
+        <section class="mt-10"><h2 class="text-xl font-black">Badges</h2>
+          <p class="muted mb-4 mt-1">${earned} of ${profile.badges.length} earned. Press a badge to see how to earn it.</p>
+          <div class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-5">${[...profile.badges].sort((a, b) => b.earned - a.earned).map(badgeCard).join("")}</div></section>
+        <div class="mt-10 grid items-start gap-6 lg:grid-cols-2">
+          <div class="grid gap-6">
+            ${box("About", profile.bio && `<p class="whitespace-pre-line leading-relaxed">${escapeHtml(profile.bio)}</p>`, "Tell people who you are and what you study or teach.")}
+            ${box("Achievements", profile.awards.length && `<ul class="grid gap-4">${profile.awards.map((award) => `<li class="flex gap-3">${icon("trophy")}
+              <span class="min-w-0"><strong class="break-words">${escapeHtml(award.title)}</strong>${award.year ? ` <span class="muted">${award.year}</span>` : ""}
+              ${award.detail ? `<span class="muted block text-sm">${escapeHtml(award.detail)}</span>` : ""}</span></li>`).join("")}</ul>`, "Add contests, awards, courses or projects.")}
+          </div>
+          <div class="grid gap-6">
+            ${box("Skills", profile.skills.length && `<div class="flex flex-wrap gap-2">${profile.skills.map((skill) => `<span class="chip chip-blue">${escapeHtml(skill)}</span>`).join("")}</div>`, "List what you are good at.")}
+            ${box("Links", Object.keys(profile.links).length && `<div class="flex flex-wrap gap-3">${Object.entries(profile.links).map(([kind, link]) =>
+              `<a class="btn btn-plain btn-small" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">${icon(kind === "website" ? "globe" : "link")}${LINKS[kind]}</a>`).join("")}</div>`, "Add GitHub, LinkedIn or your website.")}
+            ${profile.topics.length ? `<section class="card card-pad"><h2 class="mb-4 text-xl font-black">Results by topic</h2><div class="grid gap-4">${profile.topics.map((topic) => `<div>
+              <p class="mb-1 flex justify-between gap-4 text-sm font-bold"><span>${escapeHtml(topic.title)}</span><span>${topic.correct} of ${topic.total}</span></p>
+              <div class="bar"><i style="width:${100 * topic.correct / topic.total}%"></i></div></div>`).join("")}</div></section>` : ""}
+            ${profile.activity.length ? `<section class="card card-pad"><h2 class="mb-3 text-xl font-black">Recent events</h2><ul class="grid gap-3">${profile.activity.map((item) => `<li class="flex justify-between gap-4 text-sm">
+              <span class="min-w-0"><strong class="block break-words text-base">${escapeHtml(item.title)}</strong><span class="muted">${escapeHtml(item.text)}</span></span>
+              <span class="muted whitespace-nowrap">${escapeHtml(formatSaved(item.time).split(",")[0])}</span></li>`).join("")}</ul></section>` : ""}
+          </div></div>
+        <p class="muted mt-8 text-sm">Joined ${escapeHtml(formatSaved(profile.joined).split(",")[0])}</p>`;
+    }
+
+    // ---------- Edit ----------
+    function awardRow(award = {}) {
+      return `<div class="grid gap-3 rounded-xl bg-slate-100 p-4 sm:grid-cols-[1fr_110px]" data-award>
+        <label class="field">Title <input data-field="title" maxlength="100" class="input" value="${escapeHtml(award.title)}" placeholder="Champion, BUBT programming contest"></label>
+        <label class="field">Year <input data-field="year" inputmode="numeric" maxlength="4" class="input" value="${escapeHtml(award.year)}" placeholder="2026"></label>
+        <label class="field sm:col-span-2">Detail (optional) <input data-field="detail" maxlength="200" class="input" value="${escapeHtml(award.detail)}"></label>
+        <button type="button" class="btn btn-red btn-small justify-self-start" data-act="remove-award">${icon("trash-2")}Remove</button></div>`;
+    }
+
+    function editProfile() {
+      const text = (name, label, limit, hint, example = "") => `<label class="field">${label}<input name="${name}" maxlength="${limit}" class="input" value="${escapeHtml(profile[name])}" placeholder="${example}">${hint ? `<small>${hint}</small>` : ""}</label>`;
+      const teacher = profile.role === "teacher";
+      $("#profile").innerHTML = `
+        <div class="page-head"><div><h1>Edit profile</h1><p>Everyone who is signed in can see this profile. Your average score and recent events are only for you and teachers.</p></div></div>
+        <form id="profile-form" class="turn-next grid gap-6">
+          <section class="card card-pad flex flex-wrap items-center gap-5"><div class="photo-block !mt-0" style="--size:112px">${avatar(profile.full_name, profile.photo_url)}</div>
+            <div class="min-w-0 flex-1 basis-60"><h2 class="text-xl font-black">${escapeHtml(profile.full_name)}</h2>
+              <p class="muted mt-1 text-sm">Your name and ID are printed on certificates, so they cannot be changed here.</p>
+              <div class="mt-4 flex flex-wrap gap-3"><button type="button" class="btn btn-plain btn-small" data-act="photo">${icon("camera")}${profile.photo_url ? "Change photo" : "Add photo"}</button>
+                ${profile.photo_url ? `<button type="button" class="btn btn-red btn-small" data-act="remove-photo">${icon("trash-2")}Remove photo</button>` : ""}</div></div></section>
+          <section class="card card-pad grid gap-5 md:grid-cols-2"><h2 class="text-xl font-black md:col-span-2">About you</h2>
+            ${text("headline", "Headline", 100, "One line under your name", teacher ? "Lecturer, network security" : "CSE student and web developer")}
+            ${text("department", "Department", 100, "", teacher ? "Department of CSE" : "CSE, intake 52, section 8")}
+            <label class="field md:col-span-2">About <textarea name="bio" rows="5" maxlength="600" class="input" placeholder="What do you study or teach, and what do you enjoy working on?">${escapeHtml(profile.bio)}</textarea><small id="bio-left"></small></label>
+            <label class="field md:col-span-2">Skills <input name="skills" class="input" value="${escapeHtml(profile.skills.join(", "))}" placeholder="Python, Public speaking, Figma"><small>Up to 12, with a comma between them</small></label></section>
+          <section class="card card-pad"><h2 class="text-xl font-black">Achievements</h2><p class="muted mt-1 text-sm">Contests, awards, courses or projects. Badges are added by AttendX.</p>
+            <div id="award-list" class="mt-4 grid gap-4">${profile.awards.map(awardRow).join("")}</div>
+            <button type="button" class="btn btn-plain btn-small mt-5" data-act="add-award">${icon("plus")}Add achievement</button></section>
+          <section class="card card-pad grid gap-5 md:grid-cols-3"><h2 class="text-xl font-black md:col-span-3">Links</h2>
+            ${Object.entries(LINKS).map(([kind, label]) => `<label class="field">${label}<input name="${kind}" class="input" maxlength="300" value="${escapeHtml(profile.links[kind])}" placeholder="${{ github: "github.com/yourname", linkedin: "linkedin.com/in/yourname", website: "yourname.com" }[kind]}"></label>`).join("")}</section>
+          <div class="flex flex-wrap gap-3"><button id="save-profile" class="btn btn-sun">${icon("check")}Save profile</button>
+            <button type="button" class="btn btn-plain" data-act="cancel">Cancel</button></div>
+        </form>`;
+      const bio = $("[name=bio]");
+      const showLeft = () => { $("#bio-left").textContent = `${600 - bio.value.length} characters left`; };
+      bio.addEventListener("input", showLeft);
+      showLeft();
+      scrollTo({ top: 0 });
+    }
+
+    // Keep what was typed when only the photo changes.
+    function readForm() {
+      const form = $("#profile-form");
+      if (!form) return;
+      const values = Object.fromEntries(new FormData(form));
+      Object.assign(profile, {
+        headline: values.headline, department: values.department, bio: values.bio,
+        skills: values.skills.split(",").map((skill) => skill.trim()).filter(Boolean),
+        links: Object.fromEntries(Object.keys(LINKS).map((kind) => [kind, values[kind].trim()])),
+        awards: [...form.querySelectorAll("[data-award]")].map((row) =>
+          Object.fromEntries([...row.querySelectorAll("[data-field]")].map((input) => [input.dataset.field, input.value.trim()])))
+          .filter((award) => award.title || award.year || award.detail)
+      });
+    }
+
+    const fetchProfile = () => {
+      const role = params.get("id") ? params.get("role") || "student" : account.role;
+      return api(`/api/profiles/${encodeURIComponent(role)}/${encodeURIComponent(params.get("id") || account.user_id)}`);
+    };
+
+    async function refreshPhoto() {
+      account = await loadAccount();
+      const editing = Boolean($("#profile-form"));
+      readForm();
+      const fresh = await fetchProfile();
+      if (editing) {
+        profile.photo_url = fresh.photo_url;
+        editProfile();
+      } else {
+        profile = fresh;
+        drawProfile();
+      }
+    }
+
+    // ---------- Photo: choose the part to show, then save ----------
+    function choosePhoto() {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = "image/jpeg,image/png,image/webp";
+      input.addEventListener("change", () => { if (input.files[0]) cropPhoto(input.files[0]); });
+      input.click();
+    }
+
+    async function cropPhoto(file) {
+      const picture = new Image();
+      const address = URL.createObjectURL(file);
+      picture.src = address;
+      try {
+        await picture.decode();
+      } catch {
+        showNotice("This file is not a JPG, PNG or WEBP photo.", "bad");
+        return;
+      }
+      const dialog = popup(`<h2 class="text-xl font-black">Place your photo</h2><p class="muted mt-1 text-sm">Drag the photo to move it. Use the slider to zoom.</p>
+        <canvas id="crop" width="480" height="480" tabindex="0" aria-label="Photo preview. Use the arrow keys to move it." class="mx-auto mt-5 w-full max-w-[300px] cursor-move touch-none rounded-xl" style="box-shadow: 0 8px 0 var(--sun)"></canvas>
+        <label class="field mt-7">Zoom <input id="zoom" type="range" min="1" max="3" step="0.01" value="1" class="mt-2 w-full accent-[#1c4794]"></label>
+        <div class="mt-6 flex flex-wrap gap-3"><button type="button" id="save-photo" class="btn btn-sun">Save photo</button><button type="button" class="btn btn-plain" data-close>Cancel</button></div>
+        <div id="photo-error" class="mt-4" role="status"></div>`);
+      const canvas = $("#crop", dialog);
+      const pen = canvas.getContext("2d");
+      const zoom = $("#zoom", dialog);
+      let centre = { x: picture.naturalWidth / 2, y: picture.naturalHeight / 2 };
+      const shownSize = () => Math.min(picture.naturalWidth, picture.naturalHeight) / Number(zoom.value);
+      function draw() {
+        const size = shownSize();
+        centre.x = Math.min(Math.max(centre.x, size / 2), picture.naturalWidth - size / 2);
+        centre.y = Math.min(Math.max(centre.y, size / 2), picture.naturalHeight - size / 2);
+        pen.fillStyle = "#fff";
+        pen.fillRect(0, 0, 480, 480);
+        pen.drawImage(picture, centre.x - size / 2, centre.y - size / 2, size, size, 0, 0, 480, 480);
+      }
+      draw();
+      zoom.addEventListener("input", draw);
+      canvas.addEventListener("pointerdown", (event) => canvas.setPointerCapture(event.pointerId));
+      canvas.addEventListener("pointermove", (event) => {
+        if (!canvas.hasPointerCapture(event.pointerId)) return;
+        const scale = shownSize() / canvas.clientWidth;
+        centre = { x: centre.x - event.movementX * scale, y: centre.y - event.movementY * scale };
+        draw();
+      });
+      canvas.addEventListener("keydown", (event) => {
+        const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+        if (!move) return;
+        event.preventDefault();
+        centre = { x: centre.x + move[0] * shownSize() / 20, y: centre.y + move[1] * shownSize() / 20 };
+        draw();
+      });
+      dialog.addEventListener("close", () => URL.revokeObjectURL(address));
+      $("#save-photo", dialog).addEventListener("click", async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+          const body = new FormData();
+          body.append("photo", blob, "photo.jpg");
+          await api("/api/profile/photo", { method: "POST", body });
+          dialog.close();
+          await refreshPhoto();
+          showNotice("Photo saved.");
+        } catch (error) {
+          button.disabled = false;
+          $("#photo-error", dialog).innerHTML = noteHtml(error.message, "bad");
+        }
+      });
+    }
+
+    // ---------- Actions ----------
+    $("#profile").addEventListener("click", async (event) => {
+      const badge = event.target.closest("[data-badge]");
+      if (badge) badge.setAttribute("aria-pressed", String(badge.classList.toggle("turned")));
+      const button = event.target.closest("[data-act]");
+      if (!button) return;
+      const act = button.dataset.act;
+      try {
+        if (act === "edit") editProfile();
+        if (act === "photo") choosePhoto();
+        if (act === "add-award") {
+          if (document.querySelectorAll("[data-award]").length >= 10) throw new Error("You can add up to 10 achievements.");
+          $("#award-list").insertAdjacentHTML("beforeend", awardRow());
+          $("#award-list > :last-child input").focus();
+        }
+        if (act === "remove-award") button.closest("[data-award]").remove();
+        if (act === "remove-photo" && await askFirst("Remove your photo?", "Your initials are shown instead. You can add a new photo at any time.", "Remove photo")) {
+          await api("/api/profile/photo", { method: "DELETE" });
+          await refreshPhoto();
+          showNotice("Photo removed.");
+        }
+        if (act === "cancel") {
+          profile = await fetchProfile();
+          showNotice("");
+          drawProfile();
+        }
+      } catch (error) {
+        fail(error);
+      }
+    });
+    $("#profile").addEventListener("submit", (event) => {
+      event.preventDefault();
+      readForm();
+      whileBusy($("#save-profile"), "Saving…", async () => {
+        await api("/api/profile", { method: "PUT", body: JSON.stringify(profile) });
+        profile = await fetchProfile();
+        drawProfile();
+        scrollTo({ top: 0 });
+        showNotice("Profile saved.");
+      });
+    });
+
+    async function start() {
+      account = await loadAccount();
+      profile = await fetchProfile();
+      if (!profile.is_owner) $("#side [aria-current]")?.removeAttribute("aria-current");
+      drawProfile();
+    }
+    start().catch(fail);
+  </script>
+</body>
+</html>

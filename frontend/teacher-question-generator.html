@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Question generator | AttendX</title>
+  <style>@view-transition { navigation: auto; }</style>
+  <link rel="expect" href="#page" blocking="render">
+  <link rel="stylesheet" href="/theme/app.css">
+  <link rel="stylesheet" href="/theme/tailwind.css">
+  <script src="https://cdn.tailwindcss.com/3.4.17" defer></script>
+  <script src="/theme/tailwind-config.js" defer></script>
+</head>
+<body data-page="generator">
+<div class="frame">
+  <aside id="side" class="side"></aside>
+  <div class="topbar"><a href="/" class="logo">Attend<b>X</b></a>
+    <button id="menu-toggle" type="button" aria-expanded="false" aria-controls="side">Menu</button></div>
+  <script src="/theme/app.js"></script>
+  <script>setUpFrame();</script>
+  <main id="page" class="page">
+    <div id="notice" class="mb-6 empty:hidden" role="status" aria-live="polite"></div>
+    <div class="page-head"><div><h1>Question generator</h1><p>Turn a lecture into sub-quizzes. Students see a question only after you approve it and publish the quiz.</p></div></div>
+    <ol id="generator-steps" class="steps mb-7"></ol>
+
+    <section class="card card-pad">
+      <h2 class="text-xl font-black">1. Add your lecture</h2>
+      <form id="material-form" class="mt-4 grid gap-5 md:grid-cols-2">
+        <label class="field">Quiz <select id="quiz-event" class="input"></select></label>
+        <label class="field">Lecture file <input id="material-file" type="file" accept=".pdf,.pptx,.txt" class="input"><small>PDF, PPTX or TXT, up to 15 MB</small></label>
+        <details class="md:col-span-2"><summary class="link cursor-pointer">Paste text instead of a file</summary>
+          <textarea id="material-text" rows="7" aria-label="Lecture text" class="input" placeholder="Paste a chapter or your notes here"></textarea></details>
+        <div class="flex flex-wrap items-center gap-4 md:col-span-2">
+          <button id="read-material" class="btn"><i data-icon="search"></i>Find topics</button>
+          <p id="material-status" class="muted text-sm"></p></div>
+      </form>
+    </section>
+
+    <section id="topic-section" class="card card-pad mt-7" hidden>
+      <h2 class="text-xl font-black">2. Choose the sub-quizzes</h2>
+      <p class="muted mt-1">Each topic becomes one sub-quiz. Set how many questions it needs.</p>
+      <div id="topic-list" class="mt-5 grid gap-x-4 gap-y-5 md:grid-cols-2"></div>
+      <details class="mt-7"><summary class="link cursor-pointer">Add my own sub-quiz with keywords</summary>
+        <form id="own-topic-form" class="mt-3 grid items-end gap-4 sm:grid-cols-[1fr_1fr_auto]">
+          <label class="field">Sub-quiz name <input name="title" maxlength="80" required class="input" placeholder="Secure connections"></label>
+          <label class="field">Keywords to find <input name="keywords" maxlength="300" class="input" placeholder="TLS, certificate, encryption"></label>
+          <button class="btn btn-plain">Add</button></form></details>
+      <div class="mt-7 flex flex-wrap gap-x-10 gap-y-6">
+        <fieldset><legend class="field mb-2">Difficulty</legend><div class="seg">
+          <label><input type="radio" name="difficulty" value="easy"><span>Easy</span></label>
+          <label><input type="radio" name="difficulty" value="medium" checked><span>Medium</span></label>
+          <label><input type="radio" name="difficulty" value="hard"><span>Hard</span></label></div></fieldset>
+        <fieldset><legend class="field mb-2">Who writes the questions?</legend><div class="seg">
+          <label><input type="radio" name="engine" value="built-in" checked><span>Built-in, works offline</span></label>
+          <label><input type="radio" name="engine" value="gemini"><span>Gemini AI</span></label></div>
+          <p id="engine-note" class="muted mt-2 max-w-md text-sm"></p></fieldset></div>
+      <button id="generate" type="button" class="btn btn-sun mt-7"><i data-icon="layers"></i>Generate questions</button>
+      <div id="report" class="mt-6 overflow-x-auto" hidden></div>
+    </section>
+
+    <section id="draft-section" class="mt-9" hidden>
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div><h2 class="text-xl font-black">3. Check the questions</h2><p id="draft-count" class="muted mt-1"></p></div>
+        <button id="approve-all" type="button" class="btn btn-green"><i data-icon="check"></i>Approve all</button></div>
+      <div id="draft-list" class="mt-5 grid gap-8"></div>
+      <a id="quiz-setup-link" class="btn mt-8" href="/teacher-quiz.html">Go to quiz setup and publish<i data-icon="arrow-right"></i></a>
+    </section>
+  </main>
+</div>
+  <script>
+    const eventSelect = $("#quiz-event");
+    const fail = (error) => showNotice(error.message, "bad");
+    const chosen = (name) => $(`[name=${name}]:checked`).value;
+    const eventUrl = (path) => `/api/events/${encodeURIComponent(eventSelect.value)}/${path}`;
+    let quizEvents = [];
+    let topics = [];
+    let ownTopics = [];
+    let drafts = [];
+    let editingId = null;
+
+    function drawSteps() {
+      const step = drafts.length ? 2 : topics.length ? 1 : 0;
+      $("#generator-steps").innerHTML = ["Add your lecture", "Choose sub-quizzes", "Check questions"].map((name, index) => {
+        const state = index < step ? "done" : index === step ? "now" : "";
+        return `<li class="${state}"><b>${state === "done" ? icon("check") : index + 1}</b>${name}</li>`;
+      }).join("");
+    }
+
+    function topicTile(topic, key, details) {
+      return `<div data-topic="${key}"><label class="tile h-full p-4 pr-12">
+          <input type="checkbox" ${topic.off ? "" : "checked"}><span class="tile-check">${icon("check")}</span>
+          <strong class="block text-lg leading-snug">${escapeHtml(topic.title)}</strong>
+          <span class="muted mt-1 block text-sm">${escapeHtml(details)}</span>
+          <span class="mt-3 flex items-center gap-2 text-sm font-bold">Questions
+            <input type="number" min="1" max="20" value="${topic.count || 5}" class="input !static !mt-0 !min-h-0 !w-20 !opacity-100" aria-label="Questions for ${escapeHtml(topic.title)}"></span></label></div>`;
+    }
+
+    function drawTopics() {
+      $("#topic-list").innerHTML = topics.map((topic) => topicTile(topic, topic.topic_id, [
+        topic.first_page === topic.last_page ? `Page ${topic.first_page}` : `Pages ${topic.first_page} to ${topic.last_page}`,
+        count(topic.sentences, "usable sentence"), topic.related.length ? `Related: ${topic.related.join(", ")}` : ""
+      ].filter(Boolean).join(". "))).join("") + ownTopics.map((topic, index) =>
+        topicTile(topic, `own-${index}`, `Your sub-quiz. Keywords: ${topic.keywords || topic.title}`)).join("");
+    }
+
+    function drawMaterial(material) {
+      $("#topic-section").hidden = !material;
+      topics = material ? material.topics : [];
+      $("#material-status").textContent = material
+        ? `${material.file_name}: ${count(material.page_count, "page")}, ${count(topics.length, "topic")}` : "";
+      drawTopics();
+      drawSteps();
+    }
+
+    function rememberChoices() {
+      document.querySelectorAll("#topic-list [data-topic]").forEach((row) => {
+        const key = row.dataset.topic;
+        const topic = key.startsWith("own-") ? ownTopics[Number(key.slice(4))] : topics.find((item) => String(item.topic_id) === key);
+        topic.off = !$("[type=checkbox]", row).checked;
+        topic.count = Number($("[type=number]", row).value);
+      });
+    }
+
+    function drawReport(report) {
+      $("#report").hidden = false;
+      $("#report").innerHTML = `<table class="table min-w-[520px]"><thead><tr><th>Sub-quiz</th><th>Made</th><th>Rejected by the checks</th></tr></thead>
+        <tbody>${report.map((row) => `<tr><td><strong>${escapeHtml(row.title)}</strong></td>
+          <td><span class="chip ${row.accepted < row.asked ? "chip-sun" : "chip-green"}">${row.accepted} of ${row.asked}</span></td>
+          <td>${escapeHtml(Object.entries(row.rejected).map(([reason, number]) => `${number} ${reason}`).join(", ") || "None")}</td></tr>`).join("")}</tbody></table>`;
+    }
+
+    function draftCard(draft) {
+      if (draft.draft_id === editingId) {
+        return `<form class="card card-pad turn-next" data-edit-form="${draft.draft_id}">
+          <label class="field">Question <textarea name="question_text" maxlength="500" required class="input">${escapeHtml(draft.question_text)}</textarea></label>
+          <p class="field mt-4">Answers<small>Select the circle next to the correct answer.</small></p>
+          ${["A", "B", "C", "D"].map((letter) => `<div class="mt-2 flex items-center gap-3">
+            <input type="radio" name="correct_option" value="${letter}" ${letter === draft.correct_option ? "checked" : ""} class="h-5 w-5 flex-none accent-[#1c4794]" aria-label="Answer ${letter} is correct"><strong>${letter}</strong>
+            <input name="option_${letter.toLowerCase()}" maxlength="250" required class="input !mt-0" aria-label="Answer ${letter}" value="${escapeHtml(draft[`option_${letter.toLowerCase()}`])}"></div>`).join("")}
+          <div class="mt-5 flex gap-3"><button class="btn btn-small">Save</button><button type="button" class="btn btn-plain btn-small" data-action="cancel">Cancel</button></div></form>`;
+      }
+      return `<article class="card card-pad" data-draft="${draft.draft_id}">
+        <p class="text-lg font-bold leading-snug">${escapeHtml(draft.question_text)}</p>
+        <ul class="mt-3 grid gap-1">${["A", "B", "C", "D"].map((letter) => {
+          const correct = letter === draft.correct_option;
+          return `<li class="flex items-center gap-2 ${correct ? "font-bold text-[#0b553f]" : ""}"><span>${letter}.</span><span>${escapeHtml(draft[`option_${letter.toLowerCase()}`])}</span>${correct ? `${icon("check")}<span class="sr-only">Correct answer</span>` : ""}</li>`;
+        }).join("")}</ul>
+        <p class="muted mt-4 rounded-lg bg-slate-100 p-3 text-sm"><strong>From page ${draft.source_page}:</strong> ${escapeHtml(draft.source_text)}</p>
+        <div class="mt-4 flex flex-wrap gap-3">
+          <button type="button" class="btn btn-green btn-small" data-action="approve">${icon("check")}Approve</button>
+          <button type="button" class="btn btn-plain btn-small" data-action="edit">${icon("pencil")}Edit</button>
+          <button type="button" class="btn btn-red btn-small" data-action="delete">${icon("trash-2")}Delete</button></div></article>`;
+    }
+
+    function drawDrafts() {
+      const groups = new Map();
+      drafts.forEach((draft) => groups.set(draft.subquiz_title, [...(groups.get(draft.subquiz_title) || []), draft]));
+      $("#draft-count").textContent = drafts.length ? `${count(drafts.length, "question")} waiting for your approval.` : "No questions are waiting.";
+      $("#approve-all").hidden = !drafts.length;
+      $("#draft-list").innerHTML = [...groups].map(([title, items]) => `<section><h3 class="mb-3 text-lg font-black">${escapeHtml(title)}</h3>
+        <div class="grid items-start gap-4 lg:grid-cols-2">${items.map(draftCard).join("")}</div></section>`).join("");
+      drawSteps();
+    }
+
+    async function loadDrafts(withMaterial = true) {
+      if (!eventSelect.value) { drawSteps(); return; }
+      const result = await api(eventUrl("question-drafts"));
+      drafts = result.drafts;
+      editingId = null;
+      if (withMaterial) drawMaterial(result.material);
+      $("[name=engine][value=gemini]").disabled = !result.gemini_ready;
+      $("#engine-note").textContent = result.gemini_ready
+        ? "Gemini sends the chosen topic text to Google. The built-in writer keeps it on this computer."
+        : "Gemini is off. To use it, add GEMINI_API_KEY to backend/.env and restart the server.";
+      $("#draft-section").hidden = false;
+      $("#quiz-setup-link").href = eventLink("/teacher-quiz.html", currentEvent());
+      drawDrafts();
+    }
+
+    const currentEvent = () => quizEvents.find((event) => event.event_id === eventSelect.value);
+
+    async function changeEvent() {
+      ownTopics = [];
+      $("#report").hidden = true;
+      const event = currentEvent();
+      const locked = !event || Boolean(event.questions_published);
+      $("#read-material").disabled = locked;
+      $("#generate").disabled = locked;
+      showNotice(event?.questions_published ? "This quiz is already published, so new questions cannot be added." : "", "warning");
+      await loadDrafts();
+    }
+
+    async function approve(ids) {
+      const result = await api(eventUrl("question-drafts/approve"), { method: "POST", body: JSON.stringify({ draft_ids: ids }) });
+      await loadDrafts(false);
+      showNotice(`${count(result.added, "question")} added to the quiz.`);
+    }
+
+    eventSelect.addEventListener("change", () => changeEvent().catch(fail));
+    $("#material-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const file = $("#material-file").files[0];
+      const text = $("#material-text").value.trim();
+      if (!eventSelect.value || (!file && !text)) {
+        showNotice("Choose a quiz, then choose a lecture file or paste some text.", "bad");
+        return;
+      }
+      const body = new FormData();
+      if (file) body.append("file", file);
+      else body.append("text", text);
+      whileBusy($("#read-material"), "Reading…", async () => {
+        const material = await api(eventUrl("material"), { method: "POST", body });
+        ownTopics = [];
+        drawMaterial(material);
+        showNotice(`${count(material.topics.length, "topic")} found. Choose the sub-quizzes below.`);
+        $("#topic-section").scrollIntoView();
+      });
+    });
+    $("#own-topic-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      rememberChoices();
+      ownTopics.push(Object.fromEntries(new FormData(event.target)));
+      event.target.reset();
+      drawTopics();
+    });
+    $("#generate").addEventListener("click", () => {
+      rememberChoices();
+      const subquizzes = [
+        ...topics.filter((topic) => !topic.off).map((topic) => ({ topic_id: topic.topic_id, count: topic.count })),
+        ...ownTopics.filter((topic) => !topic.off).map(({ title, keywords, count: wanted }) => ({ title, keywords, count: wanted }))
+      ];
+      if (!subquizzes.length) {
+        showNotice("Choose at least one sub-quiz.", "bad");
+        return;
+      }
+      whileBusy($("#generate"), "Generating…", async () => {
+        const result = await api(eventUrl("question-drafts"), {
+          method: "POST", body: JSON.stringify({ subquizzes, difficulty: chosen("difficulty"), engine: chosen("engine") })
+        });
+        await loadDrafts(false);
+        drawReport(result.report);
+        showNotice(`${result.warning ? `${result.warning} ` : ""}${count(result.created, "question")} made. Check them below.`, result.warning ? "warning" : "good");
+        $("#draft-section").scrollIntoView();
+      });
+    });
+    $("#approve-all").addEventListener("click", () =>
+      whileBusy($("#approve-all"), "Adding…", () => approve(drafts.map((draft) => draft.draft_id))));
+    $("#draft-list").addEventListener("click", async (event) => {
+      const action = event.target.closest("[data-action]")?.dataset.action;
+      if (!action) return;
+      const id = Number(event.target.closest("[data-draft]")?.dataset.draft) || null;
+      try {
+        if (action === "approve") await approve([id]);
+        if (action === "delete") {
+          await api(eventUrl(`question-drafts/${id}`), { method: "DELETE" });
+          await loadDrafts(false);
+        }
+        if (action === "edit" || action === "cancel") {
+          editingId = id;
+          drawDrafts();
+        }
+      } catch (error) {
+        fail(error);
+      }
+    });
+    $("#draft-list").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await api(eventUrl(`question-drafts/${event.target.dataset.editForm}`), {
+          method: "PUT", body: JSON.stringify(Object.fromEntries(new FormData(event.target)))
+        });
+        await loadDrafts(false);
+      } catch (error) {
+        fail(error);
+      }
+    });
+
+    async function start() {
+      await loadAccount();
+      quizEvents = (await api("/api/events")).filter((event) => event.event_type === "quiz");
+      eventSelect.innerHTML = quizEvents.map((event) =>
+        `<option value="${event.event_id}">${escapeHtml(event.title)}, ${escapeHtml(formatDate(event.event_date))}${event.questions_published ? ", published" : ""}</option>`).join("")
+        || '<option value="">Create a quiz event first</option>';
+      const wanted = new URLSearchParams(location.search).get("event");
+      const first = quizEvents.find((event) => event.event_id === wanted) || quizEvents.find((event) => !event.questions_published);
+      if (first) eventSelect.value = first.event_id;
+      await changeEvent();
+    }
+    start().catch(fail);
+  </script>
+</body>
+</html>

@@ -4,6 +4,7 @@
 import os
 import io
 import hmac
+import json
 import secrets
 import sqlite3
 import uuid
@@ -12,6 +13,7 @@ from html import escape
 from functools import wraps
 from urllib.parse import urlencode, urlsplit
 
+from dotenv import load_dotenv
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4, landscape
@@ -34,13 +36,19 @@ from flask import (
 from flask_cors import CORS
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import profiles
+import question_generator
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(BASE_DIR)
 FRONTEND_DIR = os.path.join(ROOT_DIR, "frontend")
+load_dotenv(os.path.join(BASE_DIR, ".env"))
 SCHEMA_PATH = os.path.join(ROOT_DIR, "database", "schema.sql")
 DB_PATH = os.environ.get(
     "SDP_DB_PATH", os.path.join(ROOT_DIR, "database", "sdp_attendance.db")
 )
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+MAX_DRAFTS = 200
 
 
 def get_db():
@@ -49,6 +57,51 @@ def get_db():
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+QUESTION_GENERATOR_TABLES = """
+CREATE TABLE IF NOT EXISTS quiz_subquizzes (
+    subquiz_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT NOT NULL,
+    title TEXT NOT NULL COLLATE NOCASE,
+    UNIQUE (event_id, title),
+    FOREIGN KEY (event_id) REFERENCES events(event_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS quiz_materials (
+    material_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT NOT NULL UNIQUE,
+    file_name TEXT NOT NULL,
+    page_count INTEGER NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (event_id) REFERENCES events(event_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS material_topics (
+    topic_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    material_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    related_json TEXT NOT NULL,
+    sentences_json TEXT NOT NULL,
+    FOREIGN KEY (material_id) REFERENCES quiz_materials(material_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS question_drafts (
+    draft_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT NOT NULL,
+    subquiz_title TEXT NOT NULL,
+    question_text TEXT NOT NULL,
+    option_a TEXT NOT NULL,
+    option_b TEXT NOT NULL,
+    option_c TEXT NOT NULL,
+    option_d TEXT NOT NULL,
+    correct_option TEXT NOT NULL CHECK (correct_option IN ('A', 'B', 'C', 'D')),
+    explanation TEXT NOT NULL DEFAULT '',
+    source_text TEXT NOT NULL DEFAULT '',
+    source_page INTEGER,
+    difficulty TEXT NOT NULL CHECK (difficulty IN ('easy', 'medium', 'hard')),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (event_id) REFERENCES events(event_id) ON DELETE CASCADE
+);
+"""
 
 
 def init_database():
@@ -166,6 +219,34 @@ def init_database():
         if "end_time" not in event_columns:
             conn.execute("ALTER TABLE events ADD COLUMN end_time TEXT")
         conn.execute("PRAGMA user_version = 6")
+        conn.commit()
+    if version < 7:
+        conn.executescript(QUESTION_GENERATOR_TABLES)
+        question_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(quiz_questions)")
+        }
+        for name, definition in (
+            ("subquiz_id", "INTEGER REFERENCES quiz_subquizzes(subquiz_id) ON DELETE SET NULL"),
+            ("explanation", "TEXT"),
+            ("source_text", "TEXT"),
+            ("source_page", "INTEGER"),
+            ("difficulty", "TEXT"),
+        ):
+            if name not in question_columns:
+                conn.execute(f"ALTER TABLE quiz_questions ADD COLUMN {name} {definition}")
+        conn.execute("PRAGMA user_version = 7")
+        conn.commit()
+    if version < 8:
+        conn.executescript(profiles.PROFILE_TABLES)
+        event_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(events)")
+        }
+        if "created_by" not in event_columns:
+            conn.execute(
+                "ALTER TABLE events ADD COLUMN created_by INTEGER "
+                "REFERENCES accounts(account_id) ON DELETE SET NULL"
+            )
+        conn.execute("PRAGMA user_version = 8")
         conn.commit()
     conn.close()
 
@@ -419,6 +500,7 @@ def event_summary(conn, event, include_qr_token=False, include_meeting_link=Fals
         data.pop("qr_token", None)
     if not include_meeting_link:
         data.pop("meeting_link", None)
+    data.pop("created_by", None)
     data["is_expired"] = event_is_expired(event)
     data["attendance_count"] = conn.execute(
         "SELECT COUNT(*) FROM event_attendance WHERE event_id = ?",
@@ -471,6 +553,7 @@ def question_for_student(row):
             "D": row["option_d"],
         },
         "position": row["position"],
+        "subquiz": row["subquiz"],
     }
 
 
@@ -491,11 +574,17 @@ def question_fields_from_body(body):
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path="")
 app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(32)
 app.config.update(
+    MAX_CONTENT_LENGTH=MAX_UPLOAD_BYTES + 200_000,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "").lower() == "true",
 )
 CORS(app)
+
+
+@app.errorhandler(413)
+def upload_too_large(_error):
+    return error("The file is too large. The limit is 15 MB.", 413)
 
 
 @app.route("/")
@@ -532,6 +621,20 @@ def teacher_quiz_page():
 @app.route("/teacher-quiz-results.html")
 def teacher_quiz_results_page():
     return portal_page("teacher", "teacher-quiz-results.html")
+
+
+@app.route("/teacher-question-generator.html")
+def teacher_question_generator_page():
+    return portal_page("teacher", "teacher-question-generator.html")
+
+
+@app.route("/profile")
+@app.route("/profile.html")
+def profile_page():
+    account = session.get("account")
+    if account:
+        return send_from_directory(FRONTEND_DIR, "profile.html")
+    return redirect(f"/login.html?{urlencode({'next': request.full_path.rstrip('?')})}")
 
 
 @app.route("/login")
@@ -629,7 +732,106 @@ def login_account():
 @app.get("/api/auth/me")
 @authenticated("teacher", "student")
 def current_account():
-    return jsonify(session["account"])
+    account = session["account"]
+    conn = get_db()
+    row = conn.execute(
+        """
+        SELECT p.photo_version, p.photo IS NOT NULL AS has_photo
+        FROM accounts a JOIN account_profiles p USING (account_id)
+        WHERE a.role = ? AND a.user_id = ?
+        """,
+        (account["role"], account["user_id"]),
+    ).fetchone()
+    conn.close()
+    photo_url = row and profiles.photo_address(
+        account["role"], account["user_id"], row["photo_version"], row["has_photo"]
+    )
+    return jsonify({**account, "photo_url": photo_url})
+
+
+# ---------------------------------------------------------------------------
+# Profiles
+# ---------------------------------------------------------------------------
+
+def own_account_id(conn):
+    account = session["account"]
+    row = conn.execute(
+        "SELECT account_id FROM accounts WHERE role = ? AND user_id = ?",
+        (account["role"], account["user_id"]),
+    ).fetchone()
+    return row["account_id"] if row else None
+
+
+@app.get("/api/profiles/<role>/<path:user_id>")
+@authenticated("teacher", "student")
+def view_profile(role, user_id):
+    conn = get_db()
+    result = profiles.profile_view(
+        conn, role, user_id.strip().upper(), session["account"], event_is_expired
+    )
+    conn.close()
+    return jsonify(result) if result else error("No account was found for this ID.", 404)
+
+
+@app.get("/api/profiles/<role>/<path:user_id>/photo")
+@authenticated("teacher", "student")
+def view_profile_photo(role, user_id):
+    conn = get_db()
+    row = conn.execute(
+        """
+        SELECT p.photo FROM accounts a JOIN account_profiles p USING (account_id)
+        WHERE a.role = ? AND a.user_id = ?
+        """,
+        (role, user_id.strip().upper()),
+    ).fetchone()
+    conn.close()
+    if row is None or row["photo"] is None:
+        return error("This account has no photo.", 404)
+    response = app.response_class(row["photo"], mimetype="image/jpeg")
+    # The address changes with every new photo, so a browser may keep this one.
+    response.headers["Cache-Control"] = "private, max-age=86400"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@app.put("/api/profile")
+@authenticated("teacher", "student")
+def update_profile():
+    body = request.get_json(silent=True)
+    try:
+        profile = profiles.clean_profile(body if isinstance(body, dict) else {}, date.today().year)
+    except profiles.ProfileError as exc:
+        return error(str(exc), 400)
+    conn = get_db()
+    account_id = own_account_id(conn)
+    if account_id is None:
+        conn.close()
+        return error("This account no longer exists. Sign in again.", 404)
+    profiles.save_profile(conn, account_id, profile)
+    conn.commit()
+    conn.close()
+    return jsonify({"message": "Profile saved."})
+
+
+@app.route("/api/profile/photo", methods=["POST", "DELETE"])
+@authenticated("teacher", "student")
+def change_profile_photo():
+    photo = None
+    if request.method == "POST":
+        upload = request.files.get("photo")
+        try:
+            photo = profiles.prepare_photo(upload.read() if upload else b"")
+        except profiles.ProfileError as exc:
+            return error(str(exc), 400)
+    conn = get_db()
+    account_id = own_account_id(conn)
+    if account_id is None:
+        conn.close()
+        return error("This account no longer exists. Sign in again.", 404)
+    profiles.save_photo(conn, account_id, photo)
+    conn.commit()
+    conn.close()
+    return jsonify({"message": "Photo saved." if photo else "Photo removed."})
 
 
 @app.post("/api/auth/logout")
@@ -662,6 +864,16 @@ def list_events():
         )
         for row in rows
     ]
+    if not include_qr_token:
+        # Tell a student which events are already done.
+        student_id = session["account"]["user_id"]
+        checked_in = {row[0] for row in conn.execute(
+            "SELECT event_id FROM event_attendance WHERE student_id = ?", (student_id,))}
+        submitted = {row[0] for row in conn.execute(
+            "SELECT event_id FROM quiz_submissions WHERE student_id = ?", (student_id,))}
+        for event in events:
+            event["checked_in"] = event["event_id"] in checked_in
+            event["submitted"] = event["event_id"] in submitted
     conn.close()
     return jsonify(events)
 
@@ -705,8 +917,8 @@ def create_event():
             """
             INSERT INTO events
                 (event_id, title, event_date, end_time, event_type, attendance_mode,
-                 qr_token, description)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                 qr_token, description, created_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 event_id,
@@ -717,6 +929,7 @@ def create_event():
                 attendance_mode,
                 qr_token,
                 description,
+                own_account_id(conn),
             ),
         )
         conn.commit()
@@ -1004,8 +1217,10 @@ def list_questions(event_id):
         return error("Quiz questions are not available yet.", 409)
     rows = conn.execute(
         """
-        SELECT * FROM quiz_questions WHERE event_id = ?
-        ORDER BY position, question_id
+        SELECT q.*, sq.title AS subquiz
+        FROM quiz_questions q LEFT JOIN quiz_subquizzes sq USING (subquiz_id)
+        WHERE q.event_id = ?
+        ORDER BY sq.subquiz_id IS NULL, sq.subquiz_id, q.position, q.question_id
         """,
         (event_id,),
     ).fetchall()
@@ -1013,6 +1228,372 @@ def list_questions(event_id):
     if session["account"]["role"] == "teacher":
         return jsonify([dict(row) for row in rows])
     return jsonify([question_for_student(row) for row in rows])
+
+
+# ---------------------------------------------------------------------------
+# Question generator: material -> topics -> checked drafts -> teacher approval
+# ---------------------------------------------------------------------------
+
+def open_quiz_for_editing(conn, event_id):
+    """Return an error response when new questions cannot be added to this event."""
+    event = get_event(conn, event_id)
+    if event is None:
+        return error("Event not found.", 404)
+    if event["event_type"] != "quiz":
+        return error("Questions can only be generated for quiz events.", 400)
+    if event["questions_published"]:
+        return error("Quiz questions cannot be changed after they are available to students.", 409)
+    if event_is_expired(event):
+        return error("This event has expired.", 410)
+    return None
+
+
+def load_topics(conn, event_id):
+    material = conn.execute(
+        "SELECT * FROM quiz_materials WHERE event_id = ?", (event_id,)
+    ).fetchone()
+    if material is None:
+        return None, []
+    rows = conn.execute(
+        "SELECT * FROM material_topics WHERE material_id = ? ORDER BY position",
+        (material["material_id"],),
+    ).fetchall()
+    topics = []
+    for row in rows:
+        sentences = json.loads(row["sentences_json"])
+        topics.append({
+            "topic_id": row["topic_id"],
+            "title": row["title"],
+            "related": json.loads(row["related_json"]),
+            "sentences": sentences,
+            "pages": sorted({sentence["page"] for sentence in sentences}),
+        })
+    return material, topics
+
+
+def material_summary(material, topics):
+    if material is None:
+        return None
+    return {
+        "file_name": material["file_name"],
+        "page_count": material["page_count"],
+        "topics": [
+            {
+                "topic_id": topic["topic_id"],
+                "title": topic["title"],
+                "related": topic["related"],
+                "first_page": topic["pages"][0],
+                "last_page": topic["pages"][-1],
+                "sentences": sum(map(question_generator.is_usable, topic["sentences"])),
+            }
+            for topic in topics
+        ],
+    }
+
+
+def gemini_settings():
+    return (
+        os.environ.get("GEMINI_API_KEY", "").strip(),
+        os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite",
+    )
+
+
+@app.post("/api/events/<event_id>/material")
+@authenticated("teacher")
+def upload_quiz_material(event_id):
+    """Read a file or pasted text and split it into topics."""
+    conn = get_db()
+    problem = open_quiz_for_editing(conn, event_id)
+    conn.close()
+    if problem:
+        return problem
+    upload = request.files.get("file")
+    try:
+        if upload and upload.filename:
+            file_name = os.path.basename(upload.filename.replace("\\", "/"))[:150]
+            pages = question_generator.read_material(file_name, upload.read())
+        else:
+            file_name = "Pasted text"
+            pages = question_generator.read_material(
+                "pasted.txt", str(request.form.get("text") or "").encode("utf-8")
+            )
+        topics = question_generator.build_topics(pages)
+    except question_generator.MaterialError as exc:
+        return error(str(exc), 422)
+
+    conn = get_db()
+    conn.execute("DELETE FROM quiz_materials WHERE event_id = ?", (event_id,))
+    material_id = conn.execute(
+        "INSERT INTO quiz_materials (event_id, file_name, page_count) VALUES (?, ?, ?)",
+        (event_id, file_name, len(pages)),
+    ).lastrowid
+    conn.executemany(
+        """
+        INSERT INTO material_topics (material_id, position, title, related_json, sentences_json)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        [
+            (material_id, position, topic["title"], json.dumps(topic["related"]),
+             json.dumps(topic["sentences"]))
+            for position, topic in enumerate(topics, 1)
+        ],
+    )
+    conn.commit()
+    result = material_summary(*load_topics(conn, event_id))
+    conn.close()
+    return jsonify(result), 201
+
+
+@app.get("/api/events/<event_id>/question-drafts")
+@authenticated("teacher")
+def list_question_drafts(event_id):
+    conn = get_db()
+    if get_event(conn, event_id) is None:
+        conn.close()
+        return error("Event not found.", 404)
+    drafts = conn.execute(
+        "SELECT * FROM question_drafts WHERE event_id = ? ORDER BY draft_id", (event_id,)
+    ).fetchall()
+    material = material_summary(*load_topics(conn, event_id))
+    conn.close()
+    return jsonify({
+        "drafts": [dict(row) for row in drafts],
+        "material": material,
+        "gemini_ready": bool(gemini_settings()[0]),
+    })
+
+
+def subquiz_requests(body, topics):
+    """Check the chosen sub-quizzes and attach the matching part of the material."""
+    chosen = body.get("subquizzes")
+    if not isinstance(chosen, list) or not 1 <= len(chosen) <= 20:
+        raise ValueError("Choose between 1 and 20 sub-quizzes.")
+    plan, by_id = [], {topic["topic_id"]: topic for topic in topics}
+    for item in chosen:
+        if not isinstance(item, dict):
+            raise ValueError("Choose the sub-quizzes again.")
+        count = item.get("count")
+        if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 20:
+            raise ValueError("Each sub-quiz needs between 1 and 20 questions.")
+        if item.get("topic_id") is not None:
+            topic = by_id.get(item["topic_id"])
+            if topic is None:
+                raise ValueError("The material has changed. Choose the topics again.")
+        else:
+            title = valid_text(item.get("title"), "Sub-quiz name", 80)
+            keywords = str(item.get("keywords") or "")[:300]
+            topic = question_generator.topic_from_keywords(topics, title, keywords)
+        plan.append((topic, count))
+    return plan
+
+
+@app.post("/api/events/<event_id>/question-drafts")
+@authenticated("teacher")
+def generate_question_drafts(event_id):
+    """Generate checked questions for each chosen sub-quiz. Students cannot see drafts."""
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    difficulty = body.get("difficulty")
+    if difficulty not in ("easy", "medium", "hard"):
+        return error("Difficulty must be easy, medium or hard.", 400)
+    api_key, model = gemini_settings()
+    use_gemini = body.get("engine") == "gemini"
+    if use_gemini and not api_key:
+        return error("Add GEMINI_API_KEY to backend/.env to use Gemini.", 400)
+
+    conn = get_db()
+    problem = open_quiz_for_editing(conn, event_id)
+    if problem:
+        conn.close()
+        return problem
+    _, topics = load_topics(conn, event_id)
+    earlier = [row[0] for row in conn.execute(
+        """
+        SELECT question_text FROM quiz_questions WHERE event_id = ?
+        UNION ALL SELECT question_text FROM question_drafts WHERE event_id = ?
+        """,
+        (event_id, event_id),
+    )]
+    draft_count = conn.execute(
+        "SELECT COUNT(*) FROM question_drafts WHERE event_id = ?", (event_id,)
+    ).fetchone()[0]
+    conn.close()
+    if not topics:
+        return error("Upload the teaching material first.", 409)
+    try:
+        plan = subquiz_requests(body, topics)
+    except ValueError as exc:
+        return error(str(exc), 400)
+    if draft_count + sum(count for _, count in plan) > MAX_DRAFTS:
+        return error("Add or delete the waiting drafts before you generate more.", 409)
+
+    created, report, warning = [], [], None
+    for topic, count in plan:
+        engine = "gemini" if use_gemini else "built-in"
+        options = {"api_key": api_key, "model": model} if use_gemini else {}
+        try:
+            questions, details = question_generator.generate_questions(
+                topic, topics, count, difficulty, earlier, **options
+            )
+        except question_generator.GeminiError as exc:
+            # The quiz can still be made without the internet or a Gemini limit.
+            warning = f"{exc} The built-in generator was used instead."
+            use_gemini, engine = False, "built-in"
+            questions, details = question_generator.generate_questions(
+                topic, topics, count, difficulty, earlier
+            )
+        earlier += [question["question_text"] for question in questions]
+        created += [(topic["title"], question) for question in questions]
+        report.append({"title": topic["title"], "asked": count, "engine": engine, **details})
+
+    conn = get_db()
+    conn.execute("BEGIN IMMEDIATE")
+    problem = open_quiz_for_editing(conn, event_id)
+    if problem:
+        conn.close()
+        return problem
+    conn.executemany(
+        """
+        INSERT INTO question_drafts
+            (event_id, subquiz_title, question_text, option_a, option_b, option_c, option_d,
+             correct_option, explanation, source_text, source_page, difficulty)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        [
+            (event_id, title, q["question_text"], q["option_a"], q["option_b"], q["option_c"],
+             q["option_d"], q["correct_option"], q["explanation"], q["source_text"],
+             q["source_page"], q["difficulty"])
+            for title, q in created
+        ],
+    )
+    conn.commit()
+    conn.close()
+    return jsonify({"created": len(created), "report": report, "warning": warning}), 201
+
+
+@app.put("/api/events/<event_id>/question-drafts/<int:draft_id>")
+@authenticated("teacher")
+def update_question_draft(event_id, draft_id):
+    body = request.get_json(silent=True)
+    try:
+        question, options, correct = question_fields_from_body(body if isinstance(body, dict) else {})
+    except ValueError as exc:
+        return error(str(exc), 400)
+    conn = get_db()
+    changed = conn.execute(
+        """
+        UPDATE question_drafts
+        SET question_text = ?, option_a = ?, option_b = ?, option_c = ?, option_d = ?,
+            correct_option = ?
+        WHERE event_id = ? AND draft_id = ?
+        """,
+        (question, *options.values(), correct, event_id, draft_id),
+    ).rowcount
+    conn.commit()
+    conn.close()
+    return jsonify({"message": "Draft updated."}) if changed else error("Draft not found.", 404)
+
+
+@app.delete("/api/events/<event_id>/question-drafts/<int:draft_id>")
+@authenticated("teacher")
+def delete_question_draft(event_id, draft_id):
+    conn = get_db()
+    changed = conn.execute(
+        "DELETE FROM question_drafts WHERE event_id = ? AND draft_id = ?", (event_id, draft_id)
+    ).rowcount
+    conn.commit()
+    conn.close()
+    return jsonify({"message": "Draft deleted."}) if changed else error("Draft not found.", 404)
+
+
+@app.post("/api/events/<event_id>/question-drafts/approve")
+@authenticated("teacher")
+def approve_question_drafts(event_id):
+    """Move the approved drafts into the real quiz, inside their sub-quizzes."""
+    body = request.get_json(silent=True)
+    draft_ids = body.get("draft_ids") if isinstance(body, dict) else None
+    if not isinstance(draft_ids, list) or not draft_ids or len(draft_ids) > MAX_DRAFTS or not all(
+        isinstance(item, int) for item in draft_ids
+    ):
+        return error("Choose at least one draft.", 400)
+    conn = get_db()
+    conn.execute("BEGIN IMMEDIATE")
+    problem = open_quiz_for_editing(conn, event_id)
+    if problem:
+        conn.close()
+        return problem
+    marks = ",".join("?" * len(draft_ids))
+    drafts = conn.execute(
+        f"SELECT * FROM question_drafts WHERE event_id = ? AND draft_id IN ({marks}) ORDER BY draft_id",
+        (event_id, *draft_ids),
+    ).fetchall()
+    position = conn.execute(
+        "SELECT COALESCE(MAX(position), 0) FROM quiz_questions WHERE event_id = ?", (event_id,)
+    ).fetchone()[0]
+    for position, draft in enumerate(drafts, position + 1):
+        conn.execute(
+            "INSERT OR IGNORE INTO quiz_subquizzes (event_id, title) VALUES (?, ?)",
+            (event_id, draft["subquiz_title"]),
+        )
+        subquiz_id = conn.execute(
+            "SELECT subquiz_id FROM quiz_subquizzes WHERE event_id = ? AND title = ?",
+            (event_id, draft["subquiz_title"]),
+        ).fetchone()[0]
+        conn.execute(
+            """
+            INSERT INTO quiz_questions
+                (event_id, question_text, option_a, option_b, option_c, option_d, correct_option,
+                 position, subquiz_id, explanation, source_text, source_page, difficulty)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (event_id, draft["question_text"], draft["option_a"], draft["option_b"],
+             draft["option_c"], draft["option_d"], draft["correct_option"], position, subquiz_id,
+             draft["explanation"], draft["source_text"], draft["source_page"], draft["difficulty"]),
+        )
+    conn.execute(
+        f"DELETE FROM question_drafts WHERE event_id = ? AND draft_id IN ({marks})",
+        (event_id, *draft_ids),
+    )
+    conn.commit()
+    conn.close()
+    return jsonify({"added": len(drafts)})
+
+
+@app.get("/api/events/<event_id>/quiz/review")
+@authenticated("student")
+def review_own_quiz(event_id):
+    """Show a student the score of each sub-quiz, and the answers after the event ends."""
+    conn = get_db()
+    event = get_event(conn, event_id)
+    if event is None:
+        conn.close()
+        return error("Event not found.", 404)
+    rows = conn.execute(
+        """
+        SELECT q.question_text, q.option_a, q.option_b, q.option_c, q.option_d, q.correct_option,
+               q.explanation, q.source_page, a.selected_option, a.is_correct,
+               COALESCE(sq.title, 'Other questions') AS subquiz
+        FROM quiz_submissions s
+        JOIN quiz_answers a USING (submission_id)
+        JOIN quiz_questions q USING (question_id)
+        LEFT JOIN quiz_subquizzes sq USING (subquiz_id)
+        WHERE s.event_id = ? AND s.student_id = ?
+        ORDER BY sq.subquiz_id IS NULL, sq.subquiz_id, q.position, q.question_id
+        """,
+        (event_id, session["account"]["user_id"]),
+    ).fetchall()
+    conn.close()
+    if not rows:
+        return error("No quiz submission was found.", 404)
+    subquizzes = {}
+    for row in rows:
+        group = subquizzes.setdefault(row["subquiz"], {"title": row["subquiz"], "correct": 0, "total": 0})
+        group["correct"] += row["is_correct"]
+        group["total"] += 1
+    return jsonify({
+        "subquizzes": list(subquizzes.values()),
+        "answers": [dict(row) for row in rows] if event_is_expired(event) else [],
+    })
 
 
 @app.post("/api/events/<event_id>/attendance")
@@ -1086,6 +1667,12 @@ def check_in(event_id):
     })
 
 
+def with_profile(row, photos):
+    """Add what the page needs to show a photo and a profile link next to a student."""
+    student_id = row["student_id"]
+    return {**dict(row), "has_account": student_id in photos, "photo_url": photos.get(student_id)}
+
+
 @app.get("/api/events/<event_id>/attendance")
 @authenticated("teacher")
 def list_event_attendance(event_id):
@@ -1111,8 +1698,9 @@ def list_event_attendance(event_id):
         params.append(student_id)
     query += " ORDER BY a.checked_in_at DESC, s.student_id"
     attendees = conn.execute(query, params).fetchall()
+    photos = profiles.student_photos(conn)
     conn.close()
-    return jsonify({"attendees": [dict(row) for row in attendees]})
+    return jsonify({"attendees": [with_profile(row, photos) for row in attendees]})
 
 
 @app.get("/api/events/<event_id>/participants/<student_id>")
@@ -1365,7 +1953,7 @@ def event_results(event_id):
         SELECT question_id, question_text, correct_option, position
         FROM quiz_questions
         WHERE event_id = ?
-        ORDER BY position, question_id
+        ORDER BY subquiz_id IS NULL, subquiz_id, position, question_id
         """,
         (event_id,),
     ).fetchall()
@@ -1390,9 +1978,24 @@ def event_results(event_id):
             "selected_option": answer["selected_option"],
             "is_correct": bool(answer["is_correct"]),
         })
+    subquiz_results = conn.execute(
+        """
+        SELECT COALESCE(sq.title, 'Other questions') AS title,
+               COUNT(DISTINCT q.question_id) AS questions,
+               COUNT(a.question_id) AS answers, COALESCE(SUM(a.is_correct), 0) AS correct
+        FROM quiz_questions q
+        LEFT JOIN quiz_subquizzes sq USING (subquiz_id)
+        LEFT JOIN quiz_answers a USING (question_id)
+        WHERE q.event_id = ?
+        GROUP BY sq.subquiz_id ORDER BY sq.subquiz_id IS NULL, sq.subquiz_id
+        """,
+        (event_id,),
+    ).fetchall()
+    photos = profiles.student_photos(conn)
     conn.close()
     return jsonify({
-        "quiz_results": [dict(row) for row in results],
+        "subquiz_results": [dict(row) for row in subquiz_results],
+        "quiz_results": [with_profile(row, photos) for row in results],
         "question_results": [
             {
                 **dict(question),
@@ -1558,4 +2161,5 @@ def download_public_certificate(certificate_id):
 init_database()
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5000")), debug=True)
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5000")),
+            debug=os.environ.get("FLASK_DEBUG") == "1")

@@ -3,3 +3,5 @@ flask-cors==4.0.1
 python-dotenv==1.0.1
 gunicorn==22.0.0
 reportlab==4.5.1
+pypdf==7.4.2
+Pillow>=10

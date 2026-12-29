@@ -1,62 +1,93 @@
-# AttendX: QR attendance, quiz and certificate system
+# AttendX
 
-The application has separate teacher and student portals with login.
+A web app for event attendance, quizzes and certificates. Students scan a QR code to check in, take the quiz once and download a PDF certificate. Teachers can turn a lecture file into quiz questions and approve each one before students see it.
 
-## Run on Windows
+Team university project (SDP, BUBT), 2026, team of 5.
 
-From the project root, run:
+**My part (Md. Jahidul Islam Shihab):** the database, including the rules that stop double check-ins and repeated quiz submissions.
 
-```bat
-run_windows.bat
+![AttendX home page](docs/home.jpg)
+
+## What it can do
+
+| Teachers | Students |
+| :-- | :-- |
+| Create attendance and quiz events with a QR code | Check in with the QR code |
+| Make quiz questions from a PDF, PPTX or TXT file | Answer each quiz once |
+| Edit, approve and publish questions | See a score for each topic |
+| See attendance, rankings and results | Review answers after the event ends |
+| Share online meeting links | Download certificates and keep a profile |
+
+## Question generator
+
+![Question generator with topics and checked questions](docs/question-generator.jpg)
+
+1. The teacher uploads a lecture. The app reads it and finds the topics.
+2. Each chosen topic becomes a small quiz.
+3. The app writes multiple choice questions with built-in rules. This works offline.
+4. Every question must pass checks for its source sentence, answer, options and duplicates.
+5. The teacher approves, edits or deletes each question.
+
+Google Gemini can write the questions instead, if you add your own key. This part was tested only with a stand-in, not with the real service.
+
+## Database
+
+SQLite, 14 tables. The schema is in [`database/schema.sql`](database/schema.sql). These are the main ones:
+
+```mermaid
+erDiagram
+    events ||--o{ event_attendance : has
+    students ||--o{ event_attendance : "checks in"
+    events ||--o{ quiz_subquizzes : "is split into"
+    quiz_subquizzes ||--o{ quiz_questions : contains
+    events ||--o{ quiz_submissions : receives
+    students ||--o{ quiz_submissions : submits
+    quiz_submissions ||--o{ quiz_answers : "is made of"
+    events ||--o| quiz_materials : "uses lecture"
+    quiz_materials ||--o{ material_topics : "is split into"
+    events ||--o{ question_drafts : "waits for approval"
+    events ||--o{ certificates : issues
+    accounts ||--o| account_profiles : has
 ```
 
-The launcher creates the local `venv` if necessary, installs
-`backend\requirements.txt`, and starts Flask. Open `http://127.0.0.1:5000`.
-For students on the same Wi-Fi, open the teacher portal using the host
-computer's LAN address shown by Flask (rather than `127.0.0.1`) before creating
-the QR; the downloaded QR points back to the address currently being used.
+| Rule | How the database enforces it |
+| :-- | :-- |
+| A student checks in once per event | Primary key on `event_id` and `student_id` |
+| A student submits each quiz once | Unique constraint on `event_id` and `student_id` |
+| One certificate per student per event | Unique constraint on `event_id` and `student_id` |
+| Event names cannot repeat | Unique index that ignores capital letters |
 
-## Teacher workflow
+## Built with
 
-1. Open **Teacher portal**.
-2. Create an online attendance, on-site attendance, or quiz event. Event names
-   are unique, ignoring letter case. Set the event date and its end time; the
-   event closes automatically at that time, using the server's local timezone.
-3. Download the generated QR image and share it with participants.
-4. For online attendance, open **Teacher tools → Online meeting links**, save a
-   meeting URL for the event, and make it available to students. The link can be
-   edited later without taking it offline.
-5. For quiz events, open the separate **Quiz question portal**, select the
-   event, and add questions, four choices, and the correct choice.
-6. Review event attendance totals and the quiz leaderboard, including correct
-   answer counts and ranks.
+Python, Flask, SQLite, pypdf, ReportLab, HTML, Tailwind CSS and JavaScript
 
-## Student workflow
+## Run it on Windows
 
-1. Scan the event QR image.
-2. Enter a full name and student ID to record attendance. On-site events
-   require scanning the teacher's event QR code.
-3. For online attendance, enter the published meeting link after checking in to
-   receive a participant certificate record.
-4. For quiz events, answer and submit each question once.
-5. The portal displays the database-backed certificate record. Quiz submissions
-   create rank certificate records. Certificates can be downloaded as PDF files.
+Double-click `run.bat`, or run:
 
-The event QR opens the check-in page. On-site attendance QR codes include an
-event-specific token, so they must be scanned from the teacher's QR. The
-SQLite schema is in `database\schema.sql`. On first
-startup after this update, the legacy demo tables are replaced with the empty
-event schema. This one-time migration deletes the old demo records.
-Existing events keep their previous end-of-day expiration behavior after the
-end-time migration; newly created events use the end time selected by the
-teacher.
+```powershell
+.\run.bat
+```
 
-## Deploy
+The first start creates an empty database and installs the packages. Then open http://127.0.0.1:5000. `sample_lecture.pdf` is a small file for trying the question generator.
 
-For a Linux host such as Render, use:
+To use Gemini, copy `backend/.env.example` to `backend/.env` and add your key. The chosen lecture text is then sent to Google. Never upload `.env`.
 
-- **Build command:** `pip install -r backend/requirements.txt`
-- **Start command:** `gunicorn --chdir backend app:app --bind 0.0.0.0:$PORT`
+## Tests
 
-Set `SDP_DB_PATH` to a persistent SQLite location if the hosting platform uses
-ephemeral filesystems.
+```powershell
+cd backend
+python -m unittest test_app test_question_generator test_profiles
+```
+
+All 40 tests pass.
+
+## Limits
+
+- Built-in questions test facts and definitions, in English only.
+- Scanned files without selectable text do not work.
+- A teacher should read every question before publishing.
+
+## Credits
+
+Fonts and icons: Archivo, Lucide and qrcodejs. Their licences are in `frontend/theme`.

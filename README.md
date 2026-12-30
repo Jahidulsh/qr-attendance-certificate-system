@@ -1,3 +1,5 @@
+<a href="https://jahidulsh.github.io/#attendx"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/desk-dark.webp"><img src="docs/desk-light.webp" alt="A check-in card with a QR code, and a certificate with a gold seal" width="100%"></picture></a>
+
 # AttendX
 
 A web app for event attendance, quizzes and certificates. Students scan a QR code to check in, take the quiz once and download a PDF certificate. Teachers can turn a lecture file into quiz questions and approve each one before students see it.
